@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vindhya Agency - GST Pay/Unpaid Tracker</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0f172a, #1e293b, #0f172a);
+            color: #f8fafc;
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            box-sizing: border-box;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 25px;
+        }
+        .header h1 {
+            font-size: 1.9rem;
+            color: #fbbf24;
+            margin: 0 0 6px 0;
+            letter-spacing: 1px;
+        }
+        .header p {
+            color: #94a3b8;
+            margin: 0;
+            font-size: 0.9rem;
+        }
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .card {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 15px;
+            text-align: center;
+            backdrop-filter: blur(8px);
+        }
+        .card .label {
+            font-size: 0.8rem;
+            color: #94a3b8;
+            text-transform: uppercase;
+            margin-bottom: 6px;
+        }
+        .card .value {
+            font-size: 1.35rem;
+            font-weight: bold;
+        }
+        .val-gst { color: #38bdf8; }
+        .val-ca { color: #a78bfa; }
+        .val-paid { color: #34d399; }
+        .val-bal { color: #f87171; }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 18px;
+            flex-wrap: wrap;
+        }
+        .controls input, .controls select {
+            padding: 11px 14px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            background: rgba(255, 255, 255, 0.08);
+            color: white;
+            font-size: 0.95rem;
+            outline: none;
+        }
+        .controls input {
+            flex-grow: 1;
+            min-width: 200px;
+        }
+        .controls input::placeholder {
+            color: #94a3b8;
+        }
+        .controls select option {
+            background: #1e293b;
+            color: white;
+        }
+        .table-wrap {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 14px;
+            overflow-x: auto;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            min-width: 620px;
+        }
+        th {
+            background: rgba(255, 255, 255, 0.08);
+            color: #fbbf24;
+            padding: 13px 15px;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        td {
+            padding: 12px 15px;
+            border-top: 1px solid rgba(255, 255, 255, 0.07);
+            font-size: 0.92rem;
+        }
+        tr:hover td {
+            background: rgba(255, 255, 255, 0.05);
+        }
+        .bill-no {
+            font-weight: 600;
+            color: #f8fafc;
+        }
+        .period-badge {
+            display: inline-block;
+            background: rgba(56, 189, 248, 0.15);
+            color: #38bdf8;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-size: 0.82rem;
+            font-weight: 500;
+        }
+        .num {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        #status {
+            text-align: center;
+            font-size: 0.82rem;
+            color: #64748b;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>Vindhya Agency GST Detail</h1>
+        <p>Live GST Pay / Unpaid Dashboard (Auto-updates every 30s)</p>
+    </div>
+
+    <div class="summary-grid">
+        <div class="card">
+            <div class="label">Total GST (18%)</div>
+            <div class="value val-gst" id="sumGst">₹0</div>
+        </div>
+        <div class="card">
+            <div class="label">Total CA Paid</div>
+            <div class="value val-ca" id="sumCa">₹0</div>
+        </div>
+        <div class="card">
+            <div class="label">Total GST Paid</div>
+            <div class="value val-paid" id="sumPaid">₹0</div>
+        </div>
+        <div class="card">
+            <div class="label">Remaining Balance</div>
+            <div class="value val-bal" id="sumBal">₹0</div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <input type="text" id="searchInput" placeholder="Bill No., Period या Date से खोजें..." onkeyup="applyFilters()">
+        <select id="periodFilter" onchange="applyFilters()">
+            <option value="">सभी महीने (All Periods)</option>
+        </select>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Bill No.</th>
+                    <th>Period</th>
+                    <th>Date</th>
+                    <th class="num">GST 18%</th>
+                    <th class="num">CA Paid</th>
+                    <th class="num">GST Paid</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <tr><td colspan="6" style="text-align:center; padding:25px;">डेटा लोड हो रहा है...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div id="status">आखिरी अपडेट: अभी</div>
+</div>
+
+<script>
+    const SHEET_ID = "1ZCbxva1kfa-9fNd_5g21fDi25wF1XDo1hqXj-c7Q12o";
+    const SHEET_CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`;
+
+    let allRecords = [];
+
+    function parseCSVLine(line) {
+        const result = [];
+        let current = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+            const char = line[i];
+            if (char === '"') {
+                inQuotes = !inQuotes;
+            } else if (char === ',' && !inQuotes) {
+                result.push(current.trim());
+                current = '';
+            } else {
+                current += char;
+            }
+        }
+        result.push(current.trim());
+        return result;
+    }
+
+    function parseNumber(val) {
+        if (!val) return 0;
+        const cleaned = val.replace(/[^0-9.-]/g, '');
+        return parseFloat(cleaned) || 0;
+    }
+
+    function formatINR(num) {
+        return "₹" + num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    }
+
+    function updateSummary(records) {
+        let totalGst = 0;
+        let totalCa = 0;
+        let totalPaid = 0;
+
+        records.forEach(r => {
+            totalGst += r.gst18;
+            totalCa += r.caPaid;
+            totalPaid += r.gstPaid;
+        });
+
+        const balance = totalGst - totalPaid;
+
+        document.getElementById('sumGst').innerText = formatINR(totalGst);
+        document.getElementById('sumCa').innerText = formatINR(totalCa);
+        document.getElementById('sumPaid').innerText = formatINR(totalPaid);
+        document.getElementById('sumBal').innerText = formatINR(balance);
+    }
+
+    function renderTable(records) {
+        const tbody = document.getElementById('tableBody');
+        if (records.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:25px;">कोई रिकॉर्ड नहीं मिला।</td></tr>';
+            return;
+        }
+
+        let html = '';
+        records.forEach(r => {
+            html += `
+                <tr>
+                    <td class="bill-no">${r.billNo}</td>
+                    <td><span class="period-badge">${r.period || '-'}</span></td>
+                    <td>${r.date || '-'}</td>
+                    <td class="num" style="color:#38bdf8; font-weight:600;">${r.gst18 > 0 ? formatINR(r.gst18) : '-'}</td>
+                    <td class="num" style="color:#a78bfa;">${r.caPaid > 0 ? formatINR(r.caPaid) : '-'}</td>
+                    <td class="num" style="color:#34d399; font-weight:600;">${r.gstPaid > 0 ? formatINR(r.gstPaid) : '-'}</td>
+                </tr>
+            `;
+        });
+        tbody.innerHTML = html;
+    }
+
+    function applyFilters() {
+        const query = document.getElementById('searchInput').value.toLowerCase().trim();
+        const selectedPeriod = document.getElementById('periodFilter').value.toLowerCase();
+
+        const filtered = allRecords.filter(r => {
+            const matchesQuery = !query ||
+                r.billNo.toLowerCase().includes(query) ||
+                r.period.toLowerCase().includes(query) ||
+                r.date.toLowerCase().includes(query);
+            const matchesPeriod = !selectedPeriod || r.period.toLowerCase() === selectedPeriod;
+            return matchesQuery && matchesPeriod;
+        });
+
+        updateSummary(filtered);
+        renderTable(filtered);
+    }
+
+    function populatePeriodDropdown(records) {
+        const select = document.getElementById('periodFilter');
+        const currentVal = select.value;
+        const periods = [...new Set(records.map(r => r.period.trim()).filter(p => p !== ''))];
+
+        let options = '<option value="">सभी महीने (All Periods)</option>';
+        periods.forEach(p => {
+            options += `<option value="${p}">${p}</option>`;
+        });
+        select.innerHTML = options;
+        select.value = currentVal;
+    }
+
+    async function loadGstData() {
+        const tbody = document.getElementById('tableBody');
+        const status = document.getElementById('status');
+
+        try {
+            const response = await fetch(SHEET_CSV_URL + "&t=" + new Date().getTime());
+            if (!response.ok) throw new Error("Failed to fetch sheet");
+            const csvText = await response.text();
+
+            const lines = csvText.split(/\r?\n/);
+            let records = [];
+
+            lines.forEach((line) => {
+                if (!line.trim()) return;
+                const cols = parseCSVLine(line);
+                const col0 = (cols[0] || '').trim();
+
+                // हेडर और खाली पंक्तियों को छोड़ दें
+                if (!col0 || col0.toLowerCase().includes('bill no') || col0.toLowerCase().includes('vindhya agency')) {
+                    return;
+                }
+
+                records.push({
+                    billNo: col0,
+                    period: (cols[1] || '').trim(),
+                    date: (cols[2] || '').trim(),
+                    gst18: parseNumber(cols[3]),
+                    caPaid: parseNumber(cols[4]),
+                    gstPaid: parseNumber(cols[5])
+                });
+            });
+
+            allRecords = records;
+            populatePeriodDropdown(allRecords);
+            applyFilters();
+            status.innerText = "आखिरी अपडेट: " + new Date().toLocaleTimeString();
+        } catch (error) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#f87171; padding:25px;">डेटा लोड नहीं हो सका। कृपया जांचें कि Google Sheet पब्लिक (Anyone with the link) पर सेट है।</td></tr>';
+        }
+    }
+
+    loadGstData();
+    setInterval(loadGstData, 30000);
+</script>
+
+</body>
+</html>
