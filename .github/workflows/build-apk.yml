@@ -69,44 +69,13 @@ jobs:
           set -euo pipefail
           test -f VindhyaChat-Android-GitHub-Build.zip
           unzip -o VindhyaChat-Android-GitHub-Build.zip -d extracted
-          test -f extracted/VindhyaChat-Android/settings.gradle
+         name test -f extracted/VindhyaChat-Android/settings.gradle
           test -f extracted/VindhyaChat-Android/app/build.gradle
           test -f build.gradle.fixed
 
       - name: Align Java and Kotlin JVM targets
         run: |
           cp build.gradle.fixed extracted/VindhyaChat-Android/app/build.gradle
-
-       - name: Enable Camera and Mic Permissions
-        shell: bash
-        run: |
-          python3 -c '
-          import glob, re
-
-          for path in glob.glob("extracted/**/MainActivity.*", recursive=True):
-              with open(path, "r") as f:
-                  code = f.read()
-
-              if path.endswith(".java"):
-                  if "onPermissionRequest" not in code:
-                      code = code.replace("import android.webkit.WebView;", "import android.webkit.WebView;\nimport android.webkit.WebChromeClient;\nimport android.webkit.PermissionRequest;\nimport android.content.pm.PackageManager;")
-                      perm_code = """if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 1); }
-                  webView.setWebChromeClient(new WebChromeClient() { @Override public void onPermissionRequest(final PermissionRequest request) { runOnUiThread(() -> request.grant(request.getResources())); } });
-                  webView.loadUrl"""
-                      code = re.sub(r"\b\w+\.loadUrl", perm_code, code, count=1)
-
-              elif path.endswith(".kt"):
-                  if "onPermissionRequest" not in code:
-                      code = code.replace("import android.webkit.WebView", "import android.webkit.WebView\nimport android.webkit.WebChromeClient\nimport android.webkit.PermissionRequest\nimport android.content.pm.PackageManager")
-                      perm_code = """if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO), 1) }
-                  webView.webChromeClient = object : WebChromeClient() { override fun onPermissionRequest(request: PermissionRequest) { runOnUiThread { request.grant(request.resources) } } }
-                  webView.loadUrl"""
-                      code = re.sub(r"\b\w+\.loadUrl", perm_code, code, count=1)
-
-              with open(path, "w") as f:
-                  f.write(code)
-          '
-
 
       - name: Build debug APK
         working-directory: extracted/VindhyaChat-Android
