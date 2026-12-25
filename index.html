@@ -193,3 +193,536 @@
       <!-- Recovery Form -->
       <div id="recoverForm" class="hidden">
       
+पासवर्ड बदलें
+
+
+U
+
+User
+प्रोफाइल और DP बदलें ✎
+
+
+
+🌓
+🚪
+
+नई फ्रेंड रिक्वेस्ट
+
+चैट्स और दोस्त
+
+
+⬅
+U
+
+Friend
+ऑफलाइन
+
+
+
+📞
+📹
+⋮
+
+आपने इस यूजर को ब्लॉक किया हुआ है। मैसेज भेजने के लिए अनब्लॉक करें।
+📷
+➤
+
+U
+Name
+@userid
+📷 नई प्रोफाइल फोटो चुनें
+प्रोफाइल फोटो हटाएं
+बंद करें
+
+U
+User Name
+@userid
+बंद करें
+
+✕
+ज़ूम करने के लिए फोटो पर टैप करें
+Calling...
+कनेक्ट हो रहा है...
+📞
+📵
+
+// ==========================================
+// 1. FIREBASE CONFIGURATION (यहाँ अपना कोड डालें)
+// ==========================================
+const firebaseConfig = {
+apiKey: "YOUR_API_KEY",
+authDomain: "YOUR_firebaseapp.com",
+databaseURL: "https://YOUR_firebaseio.com",
+projectId: "YOUR_PROJECT_ID",
+storageBucket: "YOUR_appspot.com",
+messagingSenderId: "YOUR_SENDER_ID",
+appId: "YOUR_APP_ID"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+let currentUser = localStorage.getItem('vm_user');
+let currentUserData = {};
+let allUsersCache = {};
+let activeChatUser = null;
+let typingTimeout = null;
+let isZoomed = false;
+let peerConnection = null;
+let localStream = null;
+const rtcConfig = { iceServers: [{ urls: 'stun:google.com' }] };
+if (localStorage.getItem('vm_theme') === 'dark') document.body.classList.add('dark');
+function toggleTheme() {
+document.body.classList.toggle('dark');
+localStorage.setItem('vm_theme', document.body.classList.contains('dark') ? 'dark' : 'light');
+}
+if (currentUser) initApp();
+// AUTHENTICATION
+function switchAuthTab(tab, el) {
+document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+el.classList.add('active');
+document.getElementById('loginForm').classList.toggle('hidden', tab !== 'login');
+document.getElementById('signupForm').classList.toggle('hidden', tab !== 'signup');
+document.getElementById('recoverForm').classList.toggle('hidden', tab !== 'recover');
+}
+function registerUser() {
+const name = document.getElementById('regName').value.trim();
+const id = document.getElementById('regId').value.trim().toLowerCase().replace(/\s+/g, '');
+const pass = document.getElementById('regPass').value.trim();
+const recovery = document.getElementById('regRecovery').value.trim();
+if (!name || !id || !pass || !recovery) return alert('कृपया सभी जानकारी भरें!');
+db.ref('users/' + id).once('value', snap => {
+if (snap.exists()) return alert('यह यूजर ID पहले से मौजूद है, कोई दूसरी ID चुनें।');
+db.ref('users/' + id).set({
+name, id, pass, recovery, photo: '', online: true, lastSeen: Date.now()
+}).then(() => {
+localStorage.setItem('vm_user', id);
+currentUser = id;
+initApp();
+});
+});
+}
+function loginUser() {
+const id = document.getElementById('loginId').value.trim().toLowerCase();
+const pass = document.getElementById('loginPass').value.trim();
+if (!id || !pass) return alert('यूजर ID और पासवर्ड डालें!');
+db.ref('users/' + id).once('value', snap => {
+if (!snap.exists()) return alert('यूजर नहीं मिला!');
+if (snap.val().pass !== pass) return alert('गलत पासवर्ड!');
+localStorage.setItem('vm_user', id);
+currentUser = id;
+initApp();
+});
+}
+function resetPassword() {
+const id = document.getElementById('recId').value.trim().toLowerCase();
+const code = document.getElementById('recCode').value.trim();
+const newPass = document.getElementById('recNewPass').value.trim();
+if (!id || !code || !newPass) return alert('सभी बॉक्स भरें!');
+db.ref('users/' + id).once('value', snap => {
+if (!snap.exists()) return alert('यूजर ID नहीं मिली!');
+if (snap.val().recovery !== code) return alert('रिकवरी कोड गलत है!');
+db.ref('users/' + id + '/pass').set(newPass).then(() => {
+alert('पासवर्ड सफलतापूर्वक बदल गया! अब लॉगिन करें।');
+location.reload();
+});
+});
+}
+function logoutUser() {
+if (currentUser) db.ref('users/' + currentUser).update({ online: false, lastSeen: Date.now() });
+localStorage.removeItem('vm_user');
+location.reload();
+}
+// APP INIT
+function initApp() {
+document.getElementById('authScreen').classList.add('hidden');
+document.getElementById('mainScreen').classList.remove('hidden');
+const userRef = db.ref('users/' + currentUser);
+userRef.update({ online: true, lastSeen: Date.now() });
+userRef.onDisconnect().update({ online: false, lastSeen: Date.now() });
+db.ref('users').on('value', snap => {
+allUsersCache = snap.val() || {};
+currentUserData = allUsersCache[currentUser] || {};
+updateMyHeaderUI();
+renderFriendsList();
+renderRequestsList();
+});
+listenForIncomingCalls();
+}
+function renderAvatar(el, photo, name) {
+if (photo) {
+el.innerHTML = '';
+} else {
+el.innerHTML = (name || 'U').charAt(0).toUpperCase();
+}
+}
+function updateMyHeaderUI() {
+document.getElementById('myHeaderName').innerText = currentUserData.name || currentUser;
+renderAvatar(document.getElementById('myHeaderAvatar'), currentUserData.photo, currentUserData.name);
+document.getElementById('myProfileName').innerText = currentUserData.name || currentUser;
+document.getElementById('myProfileId').innerText = '@' + currentUser;
+renderAvatar(document.getElementById('myProfileAvatar'), currentUserData.photo, currentUserData.name);
+}
+// PROFILE & PHOTO VIEWER
+function openMyProfileModal() {
+document.getElementById('myProfileModal').classList.remove('hidden');
+}
+function uploadProfilePhoto(e) {
+const file = e.target.files[0];
+if (!file) return;
+compressImage(file, 300, 0.7, base64 => {
+db.ref('users/' + currentUser + '/photo').set(base64);
+});
+}
+function removeProfilePhoto() {
+db.ref('users/' + currentUser + '/photo').set('');
+}
+function openPhotoViewer(src) {
+if (!src) return;
+isZoomed = false;
+const img = document.getElementById('photoViewerImg');
+img.src = src;
+img.style.transform = 'scale(1)';
+document.getElementById('photoViewerModal').classList.remove('hidden');
+}
+function toggleZoom(img) {
+isZoomed = !isZoomed;
+img.style.transform = isZoomed ? 'scale(1.8)' : 'scale(1)';
+}
+function closeModal(id) {
+document.getElementById(id).classList.add('hidden');
+}
+function compressImage(file, maxWidth, quality, callback) {
+const reader = new FileReader();
+reader.onload = event => {
+const img = new Image();
+img.onload = () => {
+const canvas = document.createElement('canvas');
+const scale = Math.min(1, maxWidth / img.width);
+canvas.width = img.width * scale;
+canvas.height = img.height * scale;
+const ctx = canvas.getContext('2d');
+ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+callback(canvas.toDataURL('image/jpeg', quality));
+};
+img.src = event.target.result;
+};
+reader.readAsDataURL(file);
+}
+// LIVE SEARCH & PREVIEW
+function searchUsers(query) {
+const box = document.getElementById('searchResultsBox');
+const q = query.trim().toLowerCase();
+if (!q) {
+box.classList.add('hidden');
+return;
+}
+const matches = Object.values(allUsersCache).filter(u =>
+u.id !== currentUser &&
+(u.name.toLowerCase().includes(q) || u.id.toLowerCase().includes(q))
+);
+if (matches.length === 0) {
+box.innerHTML = 'कोई यूजर नहीं मिला';
+} else {
+box.innerHTML = matches.map(u => {
+const avHtml = u.photo
+? ''
+: u.name.charAt(0).toUpperCase();
+return '' +
+'' + avHtml + '' +
+'' + u.name + '@' + u.id + '' +
+'प्रोफाइल देखें' +
+'';
+}).join('');
+}
+box.classList.remove('hidden');
+}
+function openUserPreview(uid) {
+document.getElementById('searchResultsBox').classList.add('hidden');
+document.getElementById('userSearchInput').value = '';
+const user = allUsersCache[uid];
+if (!user) return;
+const av = document.getElementById('previewAvatar');
+renderAvatar(av, user.photo, user.name);
+av.onclick = () => openPhotoViewer(user.photo);
+document.getElementById('previewName').innerText = user.name;
+document.getElementById('previewId').innerText = '@' + user.id;
+const isFriend = currentUserData.friends && currentUserData.friends[uid];
+const actionsDiv = document.getElementById('previewActions');
+if (isFriend) {
+actionsDiv.innerHTML = '💬 मैसेज भेजें';
+} else {
+actionsDiv.innerHTML = '➕ फ्रेंड रिक्वेस्ट भेजें';
+}
+document.getElementById('userPreviewModal').classList.remove('hidden');
+}
+function sendFriendRequest(targetId) {
+db.ref('requests/' + targetId + '/' + currentUser).set({
+from: currentUser,
+timestamp: Date.now()
+}).then(() => {
+alert('फ्रेंड रिक्वेस्ट भेज दी गई है!');
+closeModal('userPreviewModal');
+});
+}
+// REQUESTS & FRIENDS
+function renderRequestsList() {
+db.ref('requests/' + currentUser).on('value', snap => {
+const reqs = snap.val();
+const section = document.getElementById('requestsSection');
+const list = document.getElementById('requestsList');
+if (!reqs) {
+section.classList.add('hidden');
+return;
+}
+section.classList.remove('hidden');
+list.innerHTML = Object.keys(reqs).map(senderId => {
+const u = allUsersCache[senderId] || { name: senderId, photo: '' };
+const avHtml = u.photo
+? ''
+: u.name.charAt(0).toUpperCase();
+return '' +
+'' + avHtml + '' +
+'' + u.name + '@' + senderId + '' +
+'स्वीकार करें' +
+'✕' +
+'';
+}).join('');
+});
+}
+function acceptRequest(senderId) {
+db.ref('users/' + currentUser + '/friends/' + senderId).set(true);
+db.ref('users/' + senderId + '/friends/' + currentUser).set(true);
+db.ref('requests/' + currentUser + '/' + senderId).remove();
+}
+function rejectRequest(senderId) {
+db.ref('requests/' + currentUser + '/' + senderId).remove();
+}
+function renderFriendsList() {
+const friends = currentUserData.friends || {};
+const list = document.getElementById('friendsList');
+const friendIds = Object.keys(friends);
+if (friendIds.length === 0) {
+list.innerHTML = 'अभी कोई दोस्त नहीं है। ऊपर सर्च बार से दोस्तों को खोजें!';
+return;
+}
+list.innerHTML = friendIds.map(fid => {
+const u = allUsersCache[fid] || { name: fid, photo: '', online: false };
+const avHtml = u.photo
+? ''
+: u.name.charAt(0).toUpperCase();
+const dot = u.online ? '' : '';
+return '' +
+'' + avHtml + '' +
+'' + u.name + ' ' + dot + 'चैट खोलने के लिए टैप करें' +
+'';
+}).join('');
+}
+// CHAT & MEDIA
+function getChatId(u1, u2) {
+return u1 < u2 ? u1 + '' + u2 : u2 + '' + u1;
+}
+function openChat(fid) {
+activeChatUser = fid;
+document.getElementById('mainScreen').classList.add('hidden');
+document.getElementById('chatScreen').classList.remove('hidden');
+const u = allUsersCache[fid] || { name: fid };
+document.getElementById('chatUserName').innerText = u.name;
+renderAvatar(document.getElementById('chatAvatar'), u.photo, u.name);
+const chatId = getChatId(currentUser, fid);
+db.ref('users/' + fid).on('value', snap => {
+if (!activeChatUser) return;
+const data = snap.val() || {};
+db.ref('typing/' + chatId + '/' + fid).on('value', tSnap => {
+if (tSnap.val()) {
+document.getElementById('chatUserStatus').innerText = 'लिख रहे हैं...';
+} else if (data.online) {
+document.getElementById('chatUserStatus').innerText = 'ऑनलाइन';
+} else {
+const d = new Date(data.lastSeen || Date.now());
+document.getElementById('chatUserStatus').innerText = 'Last seen: ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+});
+});
+const isBlocked = currentUserData.blocked && currentUserData.blocked[fid];
+document.getElementById('blockedBanner').classList.toggle('hidden', !isBlocked);
+document.getElementById('chatInputArea').classList.toggle('hidden', !!isBlocked);
+const msgBox = document.getElementById('chatMessages');
+db.ref('messages/' + chatId).off();
+db.ref('messages/' + chatId).on('value', snap => {
+msgBox.innerHTML = '';
+snap.forEach(child => {
+const m = child.val();
+const mKey = child.key;
+if (m.sender !== currentUser && !m.read) {
+db.ref('messages/' + chatId + '/' + mKey + '/read').set(true);
+}
+const isOut = m.sender === currentUser;
+const time = new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const div = document.createElement('div');
+div.className = 'msg ' + (isOut ? 'out' : 'in');
+div.ondblclick = () => {
+if (isOut && confirm('क्या आप यह मैसेज डिलीट करना चाहते हैं?')) {
+db.ref('messages/' + chatId + '/' + mKey).remove();
+}
+};
+let content = '';
+if (m.image) content += '';
+if (m.text) content += '' + m.text + '';
+content += '' + time + ' ' + (isOut ? (m.read ? '✓✓' : '✓') : '') + '';
+div.innerHTML = content;
+msgBox.appendChild(div);
+});
+msgBox.scrollTop = msgBox.scrollHeight;
+});
+}
+function closeChat() {
+activeChatUser = null;
+document.getElementById('chatScreen').classList.add('hidden');
+document.getElementById('mainScreen').classList.remove('hidden');
+}
+function handleTyping() {
+if (!activeChatUser) return;
+const chatId = getChatId(currentUser, activeChatUser);
+db.ref('typing/' + chatId + '/' + currentUser).set(true);
+clearTimeout(typingTimeout);
+typingTimeout = setTimeout(() => {
+db.ref('typing/' + chatId + '/' + currentUser).set(false);
+}, 1500);
+}
+function sendMessage() {
+const input = document.getElementById('msgInput');
+const text = input.value.trim();
+if (!text || !activeChatUser) return;
+const chatId = getChatId(currentUser, activeChatUser);
+db.ref('messages/' + chatId).push({
+sender: currentUser,
+text,
+timestamp: Date.now(),
+read: false
+});
+input.value = '';
+db.ref('typing/' + chatId + '/' + currentUser).set(false);
+}
+function sendImageMessage(e) {
+const file = e.target.files[0];
+if (!file || !activeChatUser) return;
+compressImage(file, 600, 0.7, base64 => {
+const chatId = getChatId(currentUser, activeChatUser);
+db.ref('messages/' + chatId).push({
+sender: currentUser,
+image: base64,
+timestamp: Date.now(),
+read: false
+});
+});
+}
+function viewChatUserPhoto() {
+const u = allUsersCache[activeChatUser];
+if (u && u.photo) openPhotoViewer(u.photo);
+}
+function openFriendProfileModal() {
+if (activeChatUser) openUserPreview(activeChatUser);
+}
+function openChatMenu() {
+if (!activeChatUser) return;
+const choice = prompt('विकल्प चुनें:\n1 - पूरी चैट डिलीट करें\n2 - ब्लॉक / अनब्लॉक करें\n3 - दोस्त से हटाएं');
+const chatId = getChatId(currentUser, activeChatUser);
+if (choice === '1') {
+if (confirm('पूरी चैट हमेशा के लिए डिलीट करें?')) db.ref('messages/' + chatId).remove();
+} else if (choice === '2') {
+const isBlocked = currentUserData.blocked && currentUserData.blocked[activeChatUser];
+db.ref('users/' + currentUser + '/blocked/' + activeChatUser).set(isBlocked ? null : true);
+closeChat();
+} else if (choice === '3') {
+if (confirm('दोस्त की लिस्ट से हटाएं?')) {
+db.ref('users/' + currentUser + '/friends/' + activeChatUser).remove();
+db.ref('users/' + activeChatUser + '/friends/' + currentUser).remove();
+closeChat();
+}
+}
+}
+// CALLING
+async function startCall(isVideo) {
+if (!activeChatUser) return;
+document.getElementById('callOverlay').classList.remove('hidden');
+document.getElementById('callPartnerName').innerText = allUsersCache[activeChatUser]?.name || activeChatUser;
+document.getElementById('callStatusText').innerText = isVideo ? 'वीडियो कॉल जा रही है...' : 'ऑडियो कॉल जा रही है...';
+localStream = await navigator.mediaDevices.getUserMedia({ video: isVideo, audio: true });
+document.getElementById('localVideo').srcObject = localStream;
+peerConnection = new RTCPeerConnection(rtcConfig);
+localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+peerConnection.ontrack = e => {
+document.getElementById('remoteVideo').srcObject = e.streams[0];
+document.getElementById('callStatusText').innerText = 'कॉल कनेक्टेड';
+};
+const callRef = db.ref('calls/' + activeChatUser);
+peerConnection.onicecandidate = e => {
+if (e.candidate) callRef.child('callerCandidates').push(e.candidate.toJSON());
+};
+const offer = await peerConnection.createOffer();
+await peerConnection.setLocalDescription(offer);
+await callRef.set({
+caller: currentUser,
+isVideo,
+offer: { type: offer.type, sdp: offer.sdp }
+});
+callRef.child('answer').on('value', async snap => {
+const ans = snap.val();
+if (ans && !peerConnection.currentRemoteDescription) {
+await peerConnection.setRemoteDescription(new RTCSessionDescription(ans));
+}
+});
+callRef.child('calleeCandidates').on('child_added', snap => {
+peerConnection.addIceCandidate(new RTCIceCandidate(snap.val()));
+});
+}
+function listenForIncomingCalls() {
+const myCallRef = db.ref('calls/' + currentUser);
+myCallRef.on('value', snap => {
+const data = snap.val();
+if (data && data.offer && !peerConnection) {
+document.getElementById('callOverlay').classList.remove('hidden');
+document.getElementById('answerCallBtn').classList.remove('hidden');
+document.getElementById('callPartnerName').innerText = allUsersCache[data.caller]?.name || data.caller;
+document.getElementById('callStatusText').innerText = data.isVideo ? 'इनकमिंग वीडियो कॉल...' : 'इनकमिंग ऑडियो कॉल...';
+window.incomingCallData = data;
+} else if (!data && peerConnection) {
+endCall();
+}
+});
+}
+async function answerIncomingCall() {
+const data = window.incomingCallData;
+if (!data) return;
+document.getElementById('answerCallBtn').classList.add('hidden');
+document.getElementById('callStatusText').innerText = 'कनेक्टेड';
+localStream = await navigator.mediaDevices.getUserMedia({ video: data.isVideo, audio: true });
+document.getElementById('localVideo').srcObject = localStream;
+peerConnection = new RTCPeerConnection(rtcConfig);
+localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+peerConnection.ontrack = e => {
+document.getElementById('remoteVideo').srcObject = e.streams[0];
+};
+const myCallRef = db.ref('calls/' + currentUser);
+peerConnection.onicecandidate = e => {
+if (e.candidate) myCallRef.child('calleeCandidates').push(e.candidate.toJSON());
+};
+await peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer));
+const answer = await peerConnection.createAnswer();
+await peerConnection.setLocalDescription(answer);
+await myCallRef.update({ answer: { type: answer.type, sdp: answer.sdp } });
+myCallRef.child('callerCandidates').on('child_added', snap => {
+peerConnection.addIceCandidate(new RTCIceCandidate(snap.val()));
+});
+}
+function endCall() {
+if (localStream) localStream.getTracks().forEach(t => t.stop());
+if (peerConnection) peerConnection.close();
+peerConnection = null;
+localStream = null;
+document.getElementById('callOverlay').classList.add('hidden');
+document.getElementById('answerCallBtn').classList.add('hidden');
+db.ref('calls/' + currentUser).remove();
+if (activeChatUser) db.ref('calls/' + activeChatUser).remove();
+}
+
+  
