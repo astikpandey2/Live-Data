@@ -1,0 +1,51 @@
+name: Build Vindhya Chat APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.zip'
+      - 'build.gradle.fixed'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract Android project
+        run: |
+          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          test -n "$ZIP_FILE"
+          unzip -o "$ZIP_FILE" -d extracted
+          test -f extracted/VindhyaChat-Android/settings.gradle
+          test -f extracted/VindhyaChat-Android/app/build.gradle
+
+      - name: Align Java and Kotlin JVM targets
+        run: |
+          cp build.gradle.fixed extracted/VindhyaChat-Android/app/build.gradle
+
+      - name: Build debug APK
+        working-directory: extracted/VindhyaChat-Android
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VindhyaChat-debug-apk
+          path: extracted/VindhyaChat-Android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
