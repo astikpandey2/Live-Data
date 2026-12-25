@@ -29,7 +29,9 @@ jobs:
         run: |
           unzip -o VindhyaChat-Android-GitHub-Build.zip -d extracted
           test -f extracted/VindhyaChat-Android/settings.gradle
-
+- name: Fix Java Kotlin JVM Target
+  run: |
+    cp build.gradle.fixed extracted/VindhyaChat-Android/app/build.gradle
       - name: Build debug APK
         working-directory: extracted/VindhyaChat-Android
         run: gradle --no-daemon assembleDebug
