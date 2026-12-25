@@ -25,38 +25,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK location
-        shell: bash
-        run: |
-          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
-
-      - name: Install Android command-line tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$ANDROID_HOME/cmdline-tools"
-          cd "$RUNNER_TEMP"
-          curl -fL -o commandlinetools.zip https://google.com
-          mkdir -p android-cmdline-tools
-          unzip -q commandlinetools.zip -d android-cmdline-tools
-          mv android-cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-
-      - name: Accept Android SDK licenses
-        shell: bash
-        run: |
-          set +o pipefail
-          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
-          set -o pipefail
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK 35
         run: |
-          sdkmanager --sdk_root="$ANDROID_HOME" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -77,18 +51,87 @@ jobs:
         run: |
           cp build.gradle.fixed extracted/VindhyaChat-Android/app/build.gradle
 
-      - name: Fix Camera and Mic Permissions
+      - name: Enable Camera and Mic Permissions
         shell: bash
         run: |
-          MAIN=$(find extracted -name "MainActivity.*" | head -n 1)
-          echo "Updating $MAIN"
-          if [[ "$MAIN" == *.kt ]]; then
-            sed -i 's/import android.webkit.WebView/import android.webkit.WebView\nimport android.webkit.WebChromeClient\nimport android.webkit.PermissionRequest\nimport android.content.pm.PackageManager/g' "$MAIN"
-            sed -i 's/\.loadUrl(/.apply { if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO), 1) }; webChromeClient = object : WebChromeClient() { override fun onPermissionRequest(r: PermissionRequest) { runOnUiThread { r.grant(r.resources) } } } }.loadUrl(/g' "$MAIN"
-          elif [[ "$MAIN" == *.java ]]; then
-            sed -i 's/import android.webkit.WebView;/import android.webkit.WebView;\nimport android.webkit.WebChromeClient;\nimport android.webkit.PermissionRequest;\nimport android.content.pm.PackageManager;/g' "$MAIN"
-            sed -i 's/\([a-zA-Z0-9_]*\)\.loadUrl(/if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 1); } \1.setWebChromeClient(new WebChromeClient() { @Override public void onPermissionRequest(final PermissionRequest r) { runOnUiThread(() -> r.grant(r.getResources())); } }); \1.loadUrl(/g' "$MAIN"
-          fi
+          python3 - << 'EOF'
+          import glob, re
+
+          for m_path in glob.glob("extracted/**/AndroidManifest.xml", recursive=True):
+              with open(m_path, "r", encoding="utf-8") as f:
+                  manifest = f.read()
+              perms = [
+                  "android.permission.CAMERA",
+                  "android.permission.RECORD_AUDIO",
+                  "android.permission.MODIFY_AUDIO_SETTINGS"
+              ]
+              add_tags = ""
+              for p in perms:
+                  if p not in manifest:
+                      add_tags += f'    <uses-permission android:name="{p}" />\n'
+              if add_tags:
+                  manifest = manifest.replace("<application", add_tags + "    <application", 1)
+                  with open(m_path, "w", encoding="utf-8") as f:
+                      f.write(manifest)
+
+          for path in glob.glob("extracted/**/MainActivity.*", recursive=True):
+              with open(path, "r", encoding="utf-8") as f:
+                  code = f.read()
+
+              if path.endswith(".java") and "onPermissionRequest" not in code:
+                  runtime_java = """super.onCreate(savedInstanceState);
+                  if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                      if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                          checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                          requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 101);
+                      }
+                  }"""
+                  code = re.sub(r"super\.onCreate\([^)]*\)\s*;", runtime_java, code, count=1)
+
+                  webview_java = r"""\1.setWebChromeClient(new android.webkit.WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(final android.webkit.PermissionRequest request) {
+                          runOnUiThread(new Runnable() {
+                              @Override
+                              public void run() {
+                                  request.grant(request.getResources());
+                              }
+                          });
+                      }
+                  });
+                  \1.loadUrl("""
+                  code = re.sub(r"\b([a-zA-Z0-9_]+)\.loadUrl\(", webview_java, code, count=1)
+
+              elif path.endswith(".kt") and "onPermissionRequest" not in code:
+                  runtime_kt = """super.onCreate(savedInstanceState)
+                  if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                      if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                          checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                          requestPermissions(arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO), 101)
+                      }
+                  }"""
+                  code = re.sub(r"super\.onCreate\([^)]*\)", runtime_kt, code, count=1)
+
+                  if re.search(r"\b([a-zA-Z0-9_]+)\.loadUrl\(", code):
+                      webview_kt = r"""\1.webChromeClient = object : android.webkit.WebChromeClient() {
+                          override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                              runOnUiThread { request.grant(request.resources) }
+                          }
+                      }
+                      \1.loadUrl("""
+                      code = re.sub(r"\b([a-zA-Z0-9_]+)\.loadUrl\(", webview_kt, code, count=1)
+                  else:
+                      webview_kt_apply = """webChromeClient = object : android.webkit.WebChromeClient() {
+                          override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                              runOnUiThread { request.grant(request.resources) }
+                          }
+                      }
+                      loadUrl("""
+                      code = re.sub(r"\bloadUrl\(", webview_kt_apply, code, count=1)
+
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(code)
+          EOF
 
       - name: Build debug APK
         working-directory: extracted/VindhyaChat-Android
