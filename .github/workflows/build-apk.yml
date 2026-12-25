@@ -4,9 +4,12 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - '*.zip'
+      - 'VindhyaChat-Android-GitHub-Build.zip'
       - 'build.gradle.fixed'
       - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -22,16 +25,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Extract Android project
         run: |
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
-          test -n "$ZIP_FILE"
-          unzip -o "$ZIP_FILE" -d extracted
+          test -f VindhyaChat-Android-GitHub-Build.zip
+          unzip -o VindhyaChat-Android-GitHub-Build.zip -d extracted
           test -f extracted/VindhyaChat-Android/settings.gradle
           test -f extracted/VindhyaChat-Android/app/build.gradle
 
@@ -49,3 +57,4 @@ jobs:
           name: VindhyaChat-debug-apk
           path: extracted/VindhyaChat-Android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
