@@ -1490,7 +1490,7 @@ function launchLudoGame() {
   window.location.href = `games/ludo.html?uid=${uid}`;
 }
 </script>
-<!-- Bottom Navigation Bar (Chats • Voice Rooms • Games • Wallet) -->
+<!-- Combined: Games Modal + Coin Wallet Modal + Bottom Navigation Bar -->
 <style>
   body { padding-bottom: 68px !important; }
   .vm-bottom-nav {
@@ -1518,24 +1518,28 @@ function launchLudoGame() {
   }
   .vm-room-center span:first-child { font-size: 19px; line-height: 1.1; }
   .vm-room-center span:last-child { font-size: 10px; font-weight: 800; }
-
-  #vmHomeWalletModal {
-    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8);
+  #gamesModal, #vmHomeWalletModal {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.82);
     z-index: 999999; justify-content: center; align-items: center; padding: 20px;
   }
-  #vmHomeWalletModal.open { display: flex !important; }
+  #gamesModal.open, #vmHomeWalletModal.open { display: flex !important; }
+  .v-ludo-card {
+    background: linear-gradient(135deg, #ff512f, #dd2476);
+    color: #fff; padding: 18px; border-radius: 14px; cursor: pointer; margin: 15px 0;
+  }
 </style>
 
+<!-- Bottom Bar (Chats • Voice Rooms • Games • Wallet) -->
 <div class="vm-bottom-nav" id="vmBottomNav">
   <div class="vm-nav-tab active" onclick="window.scrollTo({top:0, behavior:'smooth'})">
     <span class="vm-nav-icon">💬</span>
     <span>Chats</span>
   </div>
 
-    <div class="vm-room-center" onclick="openVoiceRoomsWithId()">
+  <div class="vm-room-center" onclick="openVoiceRoomsWithId()">
     <span>🎙️</span>
     <span>Voice Rooms</span>
-    </div>
+  </div>
 
   <div class="vm-nav-tab" onclick="openGamesModal()">
     <span class="vm-nav-icon">🎮</span>
@@ -1548,34 +1552,78 @@ function launchLudoGame() {
   </div>
 </div>
 
-<!-- Home Wallet & Watch Ad Popup -->
-<div id="vmHomeWalletModal" onclick="if(event.target===this) this.classList.remove('open')">
+<!-- 1. Games Popup Modal -->
+<div id="gamesModal" onclick="if(event.target===this) closeGamesModal()">
+  <div style="background:#1e293b; color:#fff; padding:22px; border-radius:18px; width:100%; max-width:340px; text-align:center; border:1px solid #475569;">
+    <h3 style="margin:0; color:#ffb300;">🎮 Vindhya Game Zone</h3>
+    <p style="font-size:12px; color:#ccc; margin-top:4px;">Khelne ke liye touch karein</p>
+    <div class="v-ludo-card" onclick="window.location.href='./games/ludo.html'">
+      <div style="font-size:40px;">🎲</div>
+      <h4 style="margin:5px 0; font-size:18px;">Ludo Pro + Voice Chat</h4>
+      <p style="margin:0; font-size:12px;">Single Player • Pass & Play • Online</p>
+    </div>
+    <button type="button" onclick="closeGamesModal()" style="background:#334155; color:#fff; border:none; padding:10px; border-radius:10px; width:100%; font-weight:bold; cursor:pointer;">Band Karein</button>
+  </div>
+</div>
+
+<!-- 2. Private Coin Wallet Modal -->
+<div id="vmHomeWalletModal" onclick="if(event.target===this) closeHomeWallet()">
   <div style="background:#1e293b; color:#fff; padding:22px; border-radius:18px; width:100%; max-width:340px; text-align:center; border:1px solid #475569;">
     <div style="font-size:40px;">🪙</div>
-    <h3 style="color:#fbbf24; margin:6px 0;">Vindhya Coin Wallet</h3>
+    <h3 style="color:#fbbf24; margin:6px 0;">Mera Private Wallet</h3>
     <div id="homeWalletBigText" style="font-size:26px; font-weight:800; margin:8px 0;">0 Coins</div>
-    <p style="font-size:12px; color:#94a3b8; margin-bottom:16px;">In coins ko <b>8-Seat Voice Rooms</b> me gifts bhejne ke liye use karein!</p>
+    <p style="font-size:12px; color:#94a3b8; margin-bottom:16px;">Aapka balance sirf aapko dikhta hai. Free coins ke liye Ad dekhein:</p>
     <button type="button" id="homeWatchAdBtn" onclick="homeWatchAd()" style="background:linear-gradient(135deg,#f59e0b,#ea580c); color:#fff; border:none; padding:12px; border-radius:12px; width:100%; font-weight:800; font-size:14px; cursor:pointer; margin-bottom:10px;">
       🎬 Watch Ad (+100 Free Coins)
     </button>
-    <button type="button" onclick="document.getElementById('vmHomeWalletModal').classList.remove('open')" style="background:#334155; color:#fff; border:none; padding:10px; border-radius:10px; width:100%; font-weight:bold; cursor:pointer;">Close</button>
+    <button type="button" onclick="closeHomeWallet()" style="background:#334155; color:#fff; border:none; padding:10px; border-radius:10px; width:100%; font-weight:bold; cursor:pointer;">Close</button>
   </div>
 </div>
 
 <script>
   function getVmUserId() {
     try {
+      if (typeof currentUser !== 'undefined' && currentUser && currentUser.id) return String(currentUser.id);
+      if (typeof myId !== 'undefined' && myId) return String(myId);
+      var direct = localStorage.getItem('vm_uid') || localStorage.getItem('userId');
+      if (direct && direct.indexOf('{') === -1) return direct;
       for (var i = 0; i < localStorage.length; i++) {
         var val = localStorage.getItem(localStorage.key(i));
         if (val && val.indexOf('"id"') !== -1) {
           var p = JSON.parse(val);
-          if (p && p.id) return p.id;
+          if (p && p.id) return String(p.id);
         }
       }
     } catch (e) {}
     var gid = localStorage.getItem('vm_guest_id');
-    if (!gid) { gid = 'user_' + Math.floor(10000 + Math.random() * 90000); localStorage.setItem('vm_guest_id', gid); }
+    if (!gid) {
+      gid = 'user_' + Math.floor(10000 + Math.random() * 90000);
+      localStorage.setItem('vm_guest_id', gid);
+    }
     return gid;
+  }
+
+  function openVoiceRoomsWithId() {
+    var uid = getVmUserId();
+    window.location.href = './rooms/chatroom.html?uid=' + encodeURIComponent(uid);
+  }
+
+  function openGamesModal() {
+    var m = document.getElementById('gamesModal');
+    if (m) m.classList.add('open');
+  }
+  function closeGamesModal() {
+    var m = document.getElementById('gamesModal');
+    if (m) m.classList.remove('open');
+  }
+
+  function openHomeWallet() {
+    var m = document.getElementById('vmHomeWalletModal');
+    if (m) m.classList.add('open');
+  }
+  function closeHomeWallet() {
+    var m = document.getElementById('vmHomeWalletModal');
+    if (m) m.classList.remove('open');
   }
 
   function initHomeWallet() {
@@ -1596,14 +1644,9 @@ function launchLudoGame() {
   }
   setTimeout(initHomeWallet, 1200);
 
-  function openHomeWallet() {
-    document.getElementById('vmHomeWalletModal').classList.add('open');
-  }
-
   function homeWatchAd() {
     var btn = document.getElementById('homeWatchAdBtn');
     btn.disabled = true;
-    // Yahan apna Adsterra/Monetag Direct Link paste karein:
     window.open('https://google.com', '_blank');
     var sec = 8;
     btn.innerText = '⏳ Ad chal raha hai... (' + sec + 's)';
@@ -1613,15 +1656,18 @@ function launchLudoGame() {
       if (sec <= 0) {
         clearInterval(t);
         var uid = getVmUserId();
-        firebase.database().ref('wallets/' + uid + '/coins').transaction(function(curr) { return (curr || 0) + 100; });
+        firebase.database().ref('wallets/' + uid + '/coins').transaction(function(curr) {
+          return (curr || 0) + 100;
+        });
         btn.disabled = false;
         btn.innerText = '🎬 Watch Ad (+100 Free Coins)';
-        alert('🎉 +100 Free Coins aapke wallet me jud gaye hain!');
-        document.getElementById('vmHomeWalletModal').classList.remove('open');
+        alert('🎉 +100 Free Coins aapke wallet me add ho gaye hain!');
+        closeHomeWallet();
       }
     }, 1000);
   }
-
+</script>
+<script>
   // Friend Chat me auto-invite fill aur chat khulne par bottom bar hide karne ke liye
   window.addEventListener('load', function() {
     var pendingInvite = localStorage.getItem('vm_pending_invite');
