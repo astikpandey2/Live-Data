@@ -1490,6 +1490,158 @@ function launchLudoGame() {
   window.location.href = `games/ludo.html?uid=${uid}`;
 }
 </script>
+<!-- Bottom Navigation Bar (Chats • Voice Rooms • Games • Wallet) -->
+<style>
+  body { padding-bottom: 68px !important; }
+  .vm-bottom-nav {
+    position: fixed; bottom: 0; left: 0; right: 0; height: 64px;
+    background: rgba(15, 23, 42, 0.97); backdrop-filter: blur(12px);
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    display: flex; justify-content: space-around; align-items: center;
+    z-index: 99990; box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.4);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .vm-nav-tab {
+    flex: 1; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; color: #94a3b8; font-size: 11px; font-weight: 700;
+    cursor: pointer; gap: 3px;
+  }
+  .vm-nav-tab.active { color: #38bdf8; }
+  .vm-nav-icon { font-size: 19px; }
+  .vm-room-center {
+    position: relative; top: -12px;
+    background: linear-gradient(135deg, #ec4899, #8b5cf6);
+    color: #fff !important; padding: 8px 16px; border-radius: 26px;
+    box-shadow: 0 6px 18px rgba(236, 72, 153, 0.5);
+    border: 2px solid #0f172a; display: flex; flex-direction: column;
+    align-items: center; cursor: pointer;
+  }
+  .vm-room-center span:first-child { font-size: 19px; line-height: 1.1; }
+  .vm-room-center span:last-child { font-size: 10px; font-weight: 800; }
+
+  #vmHomeWalletModal {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8);
+    z-index: 999999; justify-content: center; align-items: center; padding: 20px;
+  }
+  #vmHomeWalletModal.open { display: flex !important; }
+</style>
+
+<div class="vm-bottom-nav" id="vmBottomNav">
+  <div class="vm-nav-tab active" onclick="window.scrollTo({top:0, behavior:'smooth'})">
+    <span class="vm-nav-icon">💬</span>
+    <span>Chats</span>
+  </div>
+
+  <div class="vm-room-center" onclick="window.location.href='rooms/chatroom.html'">
+    <span>🎙️</span>
+    <span>Voice Rooms</span>
+  </div>
+
+  <div class="vm-nav-tab" onclick="openGamesModal()">
+    <span class="vm-nav-icon">🎮</span>
+    <span>Games</span>
+  </div>
+
+  <div class="vm-nav-tab" onclick="openHomeWallet()" style="color:#fbbf24;">
+    <span class="vm-nav-icon">🪙</span>
+    <span id="homeCoinCount">Wallet</span>
+  </div>
+</div>
+
+<!-- Home Wallet & Watch Ad Popup -->
+<div id="vmHomeWalletModal" onclick="if(event.target===this) this.classList.remove('open')">
+  <div style="background:#1e293b; color:#fff; padding:22px; border-radius:18px; width:100%; max-width:340px; text-align:center; border:1px solid #475569;">
+    <div style="font-size:40px;">🪙</div>
+    <h3 style="color:#fbbf24; margin:6px 0;">Vindhya Coin Wallet</h3>
+    <div id="homeWalletBigText" style="font-size:26px; font-weight:800; margin:8px 0;">0 Coins</div>
+    <p style="font-size:12px; color:#94a3b8; margin-bottom:16px;">In coins ko <b>8-Seat Voice Rooms</b> me gifts bhejne ke liye use karein!</p>
+    <button type="button" id="homeWatchAdBtn" onclick="homeWatchAd()" style="background:linear-gradient(135deg,#f59e0b,#ea580c); color:#fff; border:none; padding:12px; border-radius:12px; width:100%; font-weight:800; font-size:14px; cursor:pointer; margin-bottom:10px;">
+      🎬 Watch Ad (+100 Free Coins)
+    </button>
+    <button type="button" onclick="document.getElementById('vmHomeWalletModal').classList.remove('open')" style="background:#334155; color:#fff; border:none; padding:10px; border-radius:10px; width:100%; font-weight:bold; cursor:pointer;">Close</button>
+  </div>
+</div>
+
+<script>
+  function getVmUserId() {
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var val = localStorage.getItem(localStorage.key(i));
+        if (val && val.indexOf('"id"') !== -1) {
+          var p = JSON.parse(val);
+          if (p && p.id) return p.id;
+        }
+      }
+    } catch (e) {}
+    var gid = localStorage.getItem('vm_guest_id');
+    if (!gid) { gid = 'user_' + Math.floor(10000 + Math.random() * 90000); localStorage.setItem('vm_guest_id', gid); }
+    return gid;
+  }
+
+  function initHomeWallet() {
+    if (typeof firebase === 'undefined' || !firebase.database) return;
+    var uid = getVmUserId();
+    var wRef = firebase.database().ref('wallets/' + uid);
+    wRef.once('value', function(snap) {
+      if (!snap.exists()) wRef.set({ coins: 500, welcomeClaimed: true });
+    });
+    wRef.on('value', function(snap) {
+      var d = snap.val();
+      var c = (d && typeof d.coins === 'number') ? d.coins : 0;
+      var lbl = document.getElementById('homeCoinCount');
+      var big = document.getElementById('homeWalletBigText');
+      if (lbl) lbl.innerText = c + ' 🪙';
+      if (big) big.innerText = c + ' Coins';
+    });
+  }
+  setTimeout(initHomeWallet, 1200);
+
+  function openHomeWallet() {
+    document.getElementById('vmHomeWalletModal').classList.add('open');
+  }
+
+  function homeWatchAd() {
+    var btn = document.getElementById('homeWatchAdBtn');
+    btn.disabled = true;
+    // Yahan apna Adsterra/Monetag Direct Link paste karein:
+    window.open('https://google.com', '_blank');
+    var sec = 8;
+    btn.innerText = '⏳ Ad chal raha hai... (' + sec + 's)';
+    var t = setInterval(function() {
+      sec--;
+      btn.innerText = '⏳ Ad chal raha hai... (' + sec + 's)';
+      if (sec <= 0) {
+        clearInterval(t);
+        var uid = getVmUserId();
+        firebase.database().ref('wallets/' + uid + '/coins').transaction(function(curr) { return (curr || 0) + 100; });
+        btn.disabled = false;
+        btn.innerText = '🎬 Watch Ad (+100 Free Coins)';
+        alert('🎉 +100 Free Coins aapke wallet me jud gaye hain!');
+        document.getElementById('vmHomeWalletModal').classList.remove('open');
+      }
+    }, 1000);
+  }
+
+  // Friend Chat me auto-invite fill aur chat khulne par bottom bar hide karne ke liye
+  window.addEventListener('load', function() {
+    var pendingInvite = localStorage.getItem('vm_pending_invite');
+    if (pendingInvite) {
+      var msgBox = document.querySelector('input[type="text"], textarea');
+      if (msgBox) {
+        msgBox.value = pendingInvite;
+        localStorage.removeItem('vm_pending_invite');
+      }
+    }
+  });
+
+  setInterval(function() {
+    var nav = document.getElementById('vmBottomNav');
+    var chatInput = document.querySelector('#chatInput, #msgInput, .chat-input-box');
+    if (nav && chatInput && chatInput.offsetParent !== null) nav.style.display = 'none';
+    else if (nav) nav.style.display = 'flex';
+  }, 500);
+        </script>
+  
   
 </body>
 </html>
