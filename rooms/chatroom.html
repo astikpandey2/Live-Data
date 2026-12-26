@@ -138,6 +138,7 @@
       <span id="roomCodeText" style="color:#94a3b8; font-weight:700;">Room ID: ----</span>
       <div style="display:flex; gap:6px; align-items:center;">
         <button type="button" id="hostReqBtn" class="req-badge" style="display:none;" onclick="openRequestsModal()">✋ Requests (0)</button>
+        <button type="button" id="deleteRoomBtn" class="btn-sm" style="display:none; background:#dc2626;" onclick="deleteRoomByHost()">🗑️ Delete</button>
         <button type="button" class="btn-sm" style="background:#2563eb;" onclick="inviteFriends()">🔗 Invite</button>
       </div>
     </div>
@@ -252,42 +253,62 @@
   let peers = {};
   const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
+  // Parent app / WebView se login profile aaye to turant sync karein
+  window.addEventListener('message', (ev) => {
+    const d = ev.data;
+    if (!d || typeof d !== 'object') return;
+    const payload = d.user || d.profile || d;
+    const uid = payload.uid || payload.id || payload.userId || payload.user_id;
+    if (!uid) return;
+    const prof = extractProfileFields(payload, String(uid));
+    me.id = String(uid).trim();
+    if (prof.name && prof.name !== me.id) me.name = prof.name;
+    if (prof.photo) me.photo = prof.photo;
+    profileCache[me.id] = { ...prof, loaded: true };
+    if (currentRoomId && mySeatKey) {
+      db.ref(`voice_rooms/${currentRoomId}/seats/${mySeatKey}`).update({ name: me.name, photo: me.photo });
+    }
+  });
+
   function detectLoggedInUser() {
     const urlParams = new URLSearchParams(window.location.search);
-    const qUid = urlParams.get('uid');
-    const qName = urlParams.get('name');
-    const qPhoto = urlParams.get('photo');
-    if (qName) me.name = qName.trim();
-    if (qPhoto) me.photo = qPhoto.trim();
-    if (qUid && qUid.trim()) return qUid.trim();
+    const qUid = (urlParams.get('uid') || urlParams.get('userId') || '').trim();
+    const qName = (urlParams.get('name') || urlParams.get('userName') || '').trim();
+    const qPhoto = (urlParams.get('photo') || urlParams.get('photoURL') || urlParams.get('avatar') || '').trim();
 
-    // Scan localStorage & sessionStorage for Vindhya Messenger logged-in user object or ID
+    if (qName) me.name = qName;
+    if (qPhoto) me.photo = qPhoto;
+
     const stores = [localStorage, sessionStorage];
+    let foundUid = qUid;
+
     for (const store of stores) {
       for (let i = 0; i < store.length; i++) {
         const key = store.key(i);
         const raw = store.getItem(key);
         if (!raw) continue;
-        if (['vm_uid', 'vindhya_uid', 'userId', 'uid', 'currentUserId', 'loggedInUser', 'vm_user_id'].includes(key) && !raw.startsWith('{')) {
-          return raw.trim();
+
+        if (!foundUid && ['vm_uid', 'vindhya_uid', 'userId', 'uid', 'currentUserId', 'loggedInUser', 'vm_user_id'].includes(key) && !raw.startsWith('{')) {
+          foundUid = raw.trim();
         }
+
         try {
           const obj = JSON.parse(raw);
-          if (obj && typeof obj === 'object') {
-            const foundId = obj.id || obj.uid || obj.userId || obj.user_id || (obj.user && obj.user.id);
-            if (foundId && typeof foundId === 'string') {
-              if (!me.name && (obj.name || obj.fullName || obj.username)) {
-                me.name = obj.name || obj.fullName || obj.username;
-              }
-              if (!me.photo && (obj.photo || obj.profilePhoto || obj.avatar || obj.photoURL || obj.pic)) {
-                me.photo = obj.photo || obj.profilePhoto || obj.avatar || obj.photoURL || obj.pic;
-              }
-              return foundId.trim();
+          const candidate = obj?.user || obj?.currentUser || obj?.profile || obj;
+          if (candidate && typeof candidate === 'object') {
+            const id = candidate.uid || candidate.id || candidate.userId || candidate.user_id;
+            const prof = extractProfileFields(candidate, '');
+            if (id && !foundUid) foundUid = String(id).trim();
+            if (id && (!foundUid || String(id).trim() === foundUid)) {
+              if (!me.name && prof.name) me.name = prof.name;
+              if (!me.photo && prof.photo) me.photo = prof.photo;
             }
           }
         } catch (e) {}
       }
     }
+
+    if (foundUid) return foundUid;
 
     let gid = localStorage.getItem('vm_guest_id');
     if (!gid) {
@@ -298,17 +319,32 @@
   }
 
   function extractProfileFields(u, fallbackUid) {
-    if (!u || typeof u !== 'object') return { name: fallbackUid, photo: '' };
-    const name = u.name || u.fullName || u.displayName || u.username || fallbackUid;
-    const photo = u.photo || u.profilePhoto || u.avatar || u.photoURL || u.image || u.pic || '';
+    if (!u || typeof u !== 'object') return { name: fallbackUid || '', photo: '' };
+    const name = (
+      u.name || u.fullName || u.full_name || u.displayName || u.display_name ||
+      u.username || u.userName || fallbackUid || ''
+    ).toString().trim();
+    const photo = (
+      u.photo || u.photoURL || u.photoUrl || u.profilePhoto || u.profile_photo ||
+      u.profilePic || u.profile_pic || u.avatar || u.avatarUrl || u.image || u.pic || ''
+    ).toString().trim();
     return { name, photo };
   }
 
   async function fetchUserProfileFromDB(uid) {
     if (!uid) return { name: 'User', photo: '' };
-    if (profileCache[uid] && profileCache[uid].loaded) return profileCache[uid];
+    if (profileCache[uid]?.loaded && (profileCache[uid].name !== uid || profileCache[uid].photo)) {
+      return profileCache[uid];
+    }
 
-    const paths = ['users/' + uid, 'profiles/' + uid, 'accounts/' + uid];
+    const paths = [
+      'users/' + uid,
+      'profiles/' + uid,
+      'accounts/' + uid,
+      'members/' + uid,
+      'vindhya_users/' + uid
+    ];
+
     for (const path of paths) {
       try {
         const snap = await db.ref(path).once('value');
@@ -354,627 +390,4 @@
 
     const dbProf = await fetchUserProfileFromDB(me.id);
     if (dbProf.name && dbProf.name !== me.id) me.name = dbProf.name;
-    if (!me.name) me.name = me.id;
-    if (dbProf.photo) me.photo = dbProf.photo;
-
-    const urlRoom = new URLSearchParams(window.location.search).get('room');
-    if (urlRoom) {
-      joinRoom(urlRoom);
-    } else {
-      loadLobby();
-    }
-  }
-
-  function loadLobby() {
-    db.ref('voice_rooms').on('value', snap => {
-      const list = document.getElementById('roomsList');
-      list.innerHTML = '';
-      const val = snap.val();
-      if (!val) {
-        list.innerHTML = '<div style="color:#64748b; font-size:13px; text-align:center; padding:20px;">Abhi koi live room nahi hai. Upar se naya room banayein!</div>';
-        return;
-      }
-      Object.entries(val).forEach(([rId, r]) => {
-        const seatsCount = r.seats ? Object.keys(r.seats).length : 1;
-        const div = document.createElement('div');
-        div.className = 'room-item';
-        div.onclick = () => joinRoom(rId);
-        div.innerHTML = `
-          <div>
-            <div style="font-weight:800; font-size:14px; color:#fff;">🎙️ ${escapeHtml(r.name || 'Voice Room')}</div>
-            <div style="font-size:11px; color:#94a3b8; margin-top:2px;">👑 Host: ${escapeHtml(r.hostName || 'Host')} • ${seatsCount}/9 Seated</div>
-          </div>
-          <span style="background:#ec4899; color:#fff; padding:5px 12px; border-radius:14px; font-size:11px; font-weight:800;">Join</span>
-        `;
-        list.appendChild(div);
-      });
-    });
-  }
-
-  async function createRoom() {
-    const dbProf = await fetchUserProfileFromDB(me.id);
-    if (dbProf.name && dbProf.name !== me.id) me.name = dbProf.name;
-    if (dbProf.photo) me.photo = dbProf.photo;
-
-    const nameInput = document.getElementById('newRoomName').value.trim();
-    const rName = nameInput || (me.name + "'s Room");
-    const rId = Math.floor(100000 + Math.random() * 900000).toString();
-
-    const initialData = {
-      name: rName,
-      hostId: me.id,
-      hostName: me.name,
-      createdAt: Date.now(),
-      seats: {
-        host: { uid: me.id, name: me.name, photo: me.photo, mic: false, mutedByHost: false }
-      }
-    };
-    db.ref('voice_rooms/' + rId).set(initialData).then(() => {
-      joinRoom(rId);
-    });
-  }
-
-  function joinRoom(rId) {
-    db.ref('voice_rooms/' + rId).once('value', async snap => {
-      if (!snap.exists()) {
-        alert('Yeh room band ho chuka hai ya galat link hai.');
-        loadLobby();
-        return;
-      }
-      const data = snap.val();
-      if (data.blocked && data.blocked[me.id]) {
-        alert('⛔ Host ne aapko is chatroom se block kar diya hai.');
-        window.location.href = 'chatroom.html';
-        return;
-      }
-
-      const dbProf = await fetchUserProfileFromDB(me.id);
-      if (dbProf.name && dbProf.name !== me.id) me.name = dbProf.name;
-      if (dbProf.photo) me.photo = dbProf.photo;
-
-      currentRoomId = rId;
-      isHost = (data.hostId === me.id);
-      document.getElementById('lobbyScreen').style.display = 'none';
-      document.getElementById('roomScreen').style.display = 'flex';
-      document.getElementById('headerTitle').innerText = data.name || 'Voice Room';
-      document.getElementById('roomCodeText').innerText = 'ID: ' + rId;
-
-      if (isHost) {
-        db.ref(`voice_rooms/${rId}/seats/host`).set({
-          uid: me.id, name: me.name, photo: me.photo, mic: false, mutedByHost: false
-        });
-      }
-
-      addSystemMsg(`${me.name} room me aaye hain`);
-      listenToRoom(rId);
-    });
-  }
-
-  function listenToRoom(rId) {
-    const roomRef = db.ref('voice_rooms/' + rId);
-
-    roomRef.on('value', async snap => {
-      if (!snap.exists()) {
-        alert('Host ne room band kar diya hai.');
-        window.location.href = 'chatroom.html';
-        return;
-      }
-      roomData = snap.val();
-
-      if (roomData.blocked && roomData.blocked[me.id]) {
-        alert('⛔ Host ne aapko is chatroom se block kar diya hai.');
-        leaveRoomClean();
-        return;
-      }
-
-      mySeatKey = null;
-      isHostMuted = false;
-      const seats = roomData.seats || {};
-
-      for (const [k, s] of Object.entries(seats)) {
-        if (s && s.uid) {
-          if (s.uid === me.id) {
-            mySeatKey = k;
-            isHostMuted = !!s.mutedByHost;
-          }
-          const prof = await fetchUserProfileFromDB(s.uid);
-          if (prof.name && prof.name !== s.uid) s.name = prof.name;
-          if (prof.photo && !s.photo) s.photo = prof.photo;
-        }
-      }
-
-      if (isHostMuted && isMicOn) {
-        forceMuteSelf();
-        alert('🔇 Host ne aapka mic mute kar diya hai.');
-      }
-
-      renderSeats(seats);
-      renderRequestsBadge(roomData.seatRequests || {});
-      syncWebRTCPeers(seats);
-    });
-
-    db.ref(`voice_rooms/${rId}/messages`).limitToLast(35).on('child_added', async snap => {
-      const m = snap.val();
-      if (!m) return;
-      const feed = document.getElementById('chatFeed');
-      const div = document.createElement('div');
-      if (m.type === 'sys') {
-        div.className = 'msg-sys';
-        div.innerText = m.text;
-      } else if (m.type === 'gift') {
-        div.className = 'msg-bubble msg-gift';
-        div.innerText = m.text;
-        showGiftBanner(m.text);
-      } else {
-        let senderName = m.name;
-        let senderPhoto = m.photo || '';
-        if (m.uid) {
-          const prof = await fetchUserProfileFromDB(m.uid);
-          if (prof.name && prof.name !== m.uid) senderName = prof.name;
-          if (prof.photo) senderPhoto = prof.photo;
-        }
-        div.className = 'msg-bubble';
-        div.innerHTML = `<span class="msg-author" onclick="openUserProfile('${m.uid}', '${escapeAttr(senderName)}', '${escapeAttr(senderPhoto)}', null)">${escapeHtml(senderName)}:</span><span>${escapeHtml(m.text)}</span>`;
-      }
-      feed.appendChild(div);
-      feed.scrollTop = feed.scrollHeight;
-    });
-  }
-
-  function renderSeats(seats) {
-    const hostContainer = document.getElementById('hostSeatContainer');
-    hostContainer.innerHTML = buildSeatHTML('host', '👑 Host', seats.host, true);
-
-    const grid = document.getElementById('userSeatsContainer');
-    let html = '';
-    for (let i = 1; i <= 8; i++) {
-      const key = 's' + i;
-      html += buildSeatHTML(key, 'Seat ' + i, seats[key], false);
-    }
-    grid.innerHTML = html;
-  }
-
-  function buildSeatHTML(key, label, occupant, isHostSeat) {
-    if (occupant && occupant.uid) {
-      const avatar = occupant.photo
-        ? `<img src="${escapeAttr(occupant.photo)}" alt="">`
-        : escapeHtml((occupant.name || 'U')[0].toUpperCase());
-      const micIcon = occupant.mutedByHost ? '🚫' : (occupant.mic ? '🎙️' : '🔇');
-      const speakingCls = (occupant.mic && !occupant.mutedByHost) ? 'speaking' : '';
-      return `
-        <div class="seat-box occupied ${isHostSeat ? 'host-seat' : ''} ${speakingCls}"
-             onclick="openUserProfile('${occupant.uid}', '${escapeAttr(occupant.name)}', '${escapeAttr(occupant.photo || '')}', '${key}')">
-          ${isHostSeat ? '<div class="crown-tag">👑</div>' : ''}
-          <div class="avatar-wrap">
-            ${avatar}
-            <div class="mic-tag">${micIcon}</div>
-          </div>
-          <div class="seat-name">${escapeHtml(occupant.name)}</div>
-        </div>
-      `;
-    } else {
-      return `
-        <div class="seat-box ${isHostSeat ? 'host-seat' : ''}" onclick="requestSeat('${key}')">
-          ${isHostSeat ? '<div class="crown-tag">👑</div>' : ''}
-          <div class="avatar-wrap">+</div>
-          <div class="seat-name" style="color:#64748b;">${label}</div>
-        </div>
-      `;
-    }
-  }
-
-  async function requestSeat(seatKey) {
-    if (!currentRoomId) return;
-    if (seatKey === 'host' && !isHost) return;
-    if (mySeatKey) {
-      alert('Aap pehle se ek seat par baithe hain!');
-      return;
-    }
-    const dbProf = await fetchUserProfileFromDB(me.id);
-    if (dbProf.name && dbProf.name !== me.id) me.name = dbProf.name;
-    if (dbProf.photo) me.photo = dbProf.photo;
-
-    if (isHost) {
-      db.ref(`voice_rooms/${currentRoomId}/seats/${seatKey}`).set({
-        uid: me.id, name: me.name, photo: me.photo, mic: false, mutedByHost: false
-      });
-      return;
-    }
-    db.ref(`voice_rooms/${currentRoomId}/seatRequests/${me.id}`).set({
-      uid: me.id,
-      name: me.name,
-      photo: me.photo,
-      seatKey: seatKey,
-      time: Date.now()
-    });
-    alert('✋ Seat request Host ko bhej di gayi hai! Host ke accept karte hi aap seat par jud jayenge.');
-  }
-
-  function renderRequestsBadge(reqs) {
-    const btn = document.getElementById('hostReqBtn');
-    const list = Object.values(reqs || {});
-    if (isHost && list.length > 0) {
-      btn.style.display = 'inline-block';
-      btn.innerText = `✋ Requests (${list.length})`;
-    } else {
-      btn.style.display = 'none';
-    }
-
-    const modalList = document.getElementById('requestsList');
-    if (list.length === 0) {
-      modalList.innerHTML = '<div style="color:#94a3b8; font-size:12px;">Koi pending request nahi hai.</div>';
-      return;
-    }
-    modalList.innerHTML = list.map(r => `
-      <div style="display:flex; justify-content:space-between; align-items:center; background:#0f172a; padding:8px 10px; border-radius:10px; border:1px solid #334155;">
-        <div style="text-align:left;">
-          <div style="font-weight:800; font-size:13px;">${escapeHtml(r.name)}</div>
-          <div style="font-size:10px; color:#94a3b8;">Seat: ${r.seatKey.toUpperCase()}</div>
-        </div>
-        <div style="display:flex; gap:6px;">
-          <button type="button" style="background:#22c55e; color:#fff; border:none; padding:5px 10px; border-radius:8px; font-weight:800; font-size:11px; cursor:pointer;"
-                  onclick="approveSeatRequest('${r.uid}', '${escapeAttr(r.name)}', '${escapeAttr(r.photo || '')}', '${r.seatKey}')">Accept</button>
-          <button type="button" style="background:#ef4444; color:#fff; border:none; padding:5px 8px; border-radius:8px; font-weight:800; font-size:11px; cursor:pointer;"
-                  onclick="rejectSeatRequest('${r.uid}')">Reject</button>
-        </div>
-      </div>
-    `).join('');
-  }
-
-  function openRequestsModal() {
-    document.getElementById('requestsModal').classList.add('open');
-  }
-
-  async function approveSeatRequest(uid, name, photo, preferredKey) {
-    const prof = await fetchUserProfileFromDB(uid);
-    const finalName = (prof.name && prof.name !== uid) ? prof.name : name;
-    const finalPhoto = prof.photo || photo || '';
-
-    const seats = (roomData && roomData.seats) ? roomData.seats : {};
-    let targetKey = (!seats[preferredKey]) ? preferredKey : null;
-    if (!targetKey) {
-      for (let i = 1; i <= 8; i++) {
-        if (!seats['s' + i]) { targetKey = 's' + i; break; }
-      }
-    }
-    if (!targetKey) {
-      alert('Sabhi 8 seats full hain!');
-      return;
-    }
-    db.ref(`voice_rooms/${currentRoomId}/seats/${targetKey}`).set({
-      uid: uid, name: finalName, photo: finalPhoto, mic: false, mutedByHost: false
-    });
-    db.ref(`voice_rooms/${currentRoomId}/seatRequests/${uid}`).remove();
-    addSystemMsg(`✅ Host ne ${finalName} ko seat par add kiya`);
-  }
-
-  function rejectSeatRequest(uid) {
-    db.ref(`voice_rooms/${currentRoomId}/seatRequests/${uid}`).remove();
-  }
-
-  async function openUserProfile(uid, name, photo, seatKey) {
-    const prof = await fetchUserProfileFromDB(uid);
-    const finalName = (prof.name && prof.name !== uid) ? prof.name : name;
-    const finalPhoto = prof.photo || photo || '';
-
-    const av = document.getElementById('uModalAvatar');
-    av.innerHTML = finalPhoto
-      ? `<img src="${escapeAttr(finalPhoto)}" style="width:100%;height:100%;object-fit:cover;">`
-      : escapeHtml((finalName || 'U')[0].toUpperCase());
-    document.getElementById('uModalName').innerText = finalName;
-    document.getElementById('uModalRole').innerText = (seatKey === 'host') ? '👑 Room Host' : (seatKey ? '🎙️ Seated Speaker' : '💬 Listener');
-
-    const actions = document.getElementById('uModalActions');
-    actions.innerHTML = '';
-
-    if (uid === me.id) {
-      if (seatKey && seatKey !== 'host') {
-        actions.innerHTML += `<button type="button" class="act-btn" style="background:#f59e0b;" onclick="leaveSeat('${seatKey}')">🚶 Seat Chhodein (Leave Seat)</button>`;
-      }
-      document.getElementById('userModal').classList.add('open');
-      return;
-    }
-
-    actions.innerHTML += `<button type="button" class="act-btn" style="background:#2563eb;" onclick="sendFriendReq('${uid}', '${escapeAttr(finalName)}')">➕ Send Friend Request</button>`;
-
-    if (isHost) {
-      if (seatKey && seatKey !== 'host') {
-        const seatObj = (roomData.seats && roomData.seats[seatKey]) ? roomData.seats[seatKey] : {};
-        const isMuted = !!seatObj.mutedByHost;
-        actions.innerHTML += `<button type="button" class="act-btn" style="background:#0284c7;" onclick="toggleHostMute('${seatKey}', ${!isMuted}, '${escapeAttr(finalName)}')">${isMuted ? '🔊 Unmute User' : '🔇 Mute User'}</button>`;
-        actions.innerHTML += `<button type="button" class="act-btn" style="background:#d97706;" onclick="removeUserFromSeat('${seatKey}', '${escapeAttr(finalName)}')">🚫 Remove from Seat</button>`;
-      }
-      actions.innerHTML += `<button type="button" class="act-btn" style="background:#dc2626;" onclick="blockUserFromRoom('${uid}', '${seatKey || ''}', '${escapeAttr(finalName)}')">⛔ Block from Chatroom</button>`;
-    }
-
-    document.getElementById('userModal').classList.add('open');
-  }
-
-  // Send Friend Request compatible with Vindhya Messenger friend request list
-  function sendFriendReq(targetUid, targetName) {
-    const reqPayload = {
-      from: me.id,
-      fromId: me.id,
-      id: me.id,
-      name: me.name,
-      fromName: me.name,
-      photo: me.photo || '',
-      fromPhoto: me.photo || '',
-      status: 'pending',
-      timestamp: Date.now()
-    };
-    // Write to standard Vindhya Messenger paths so it appears in Friend List requests
-    db.ref(`friendRequests/${targetUid}/${me.id}`).set(reqPayload);
-    db.ref(`users/${targetUid}/friendRequests/${me.id}`).set(reqPayload);
-    db.ref(`requests/${targetUid}/${me.id}`).set(reqPayload);
-
-    alert(`✅ ${targetName} ko Friend Request bhej di gayi hai! Woh apne Friend List se accept kar sakte hain.`);
-    closeModal('userModal');
-  }
-
-  function toggleHostMute(seatKey, muteState, targetName) {
-    db.ref(`voice_rooms/${currentRoomId}/seats/${seatKey}`).update({
-      mutedByHost: muteState,
-      mic: false
-    });
-    addSystemMsg(muteState ? `🔇 Host ne ${targetName} ko mute kiya` : `🔊 Host ne ${targetName} ko unmute kiya`);
-    closeModal('userModal');
-  }
-
-  function removeUserFromSeat(seatKey, targetName) {
-    db.ref(`voice_rooms/${currentRoomId}/seats/${seatKey}`).remove();
-    addSystemMsg(`🚫 Host ne ${targetName} ko seat se hata diya`);
-    closeModal('userModal');
-  }
-
-  function blockUserFromRoom(targetUid, seatKey, targetName) {
-    if (!confirm(`Kya aap ${targetName} ko is chatroom se block karna chahte hain?`)) return;
-    if (seatKey && seatKey !== 'host') {
-      db.ref(`voice_rooms/${currentRoomId}/seats/${seatKey}`).remove();
-    }
-    db.ref(`voice_rooms/${currentRoomId}/seatRequests/${targetUid}`).remove();
-    db.ref(`voice_rooms/${currentRoomId}/blocked/${targetUid}`).set(true);
-    addSystemMsg(`⛔ Host ne ${targetName} ko room se block kar diya`);
-    closeModal('userModal');
-  }
-
-  function leaveSeat(seatKey) {
-    forceMuteSelf();
-    db.ref(`voice_rooms/${currentRoomId}/seats/${seatKey}`).remove();
-    closeModal('userModal');
-  }
-
-  function sendComment() {
-    const inp = document.getElementById('commentInput');
-    const txt = inp.value.trim();
-    if (!txt || !currentRoomId) return;
-    inp.value = '';
-    db.ref(`voice_rooms/${currentRoomId}/messages`).push({
-      type: 'chat', uid: me.id, name: me.name, photo: me.photo, text: txt, time: Date.now()
-    });
-  }
-
-  function addSystemMsg(txt) {
-    if (!currentRoomId) return;
-    db.ref(`voice_rooms/${currentRoomId}/messages`).push({ type: 'sys', text: txt, time: Date.now() });
-  }
-
-  function openGiftModal() {
-    const sel = document.getElementById('giftTargetSelect');
-    sel.innerHTML = '';
-    const seats = (roomData && roomData.seats) ? roomData.seats : {};
-    Object.values(seats).forEach(s => {
-      if (s && s.uid && s.uid !== me.id) {
-        const opt = document.createElement('option');
-        opt.value = JSON.stringify({ uid: s.uid, name: s.name });
-        opt.innerText = `${s.name} (${s.uid === roomData.hostId ? 'Host' : 'Speaker'})`;
-        sel.appendChild(opt);
-      }
-    });
-    if (sel.options.length === 0) {
-      alert('Gift bhejne ke liye kam se kam ek aur user seat par hona chahiye!');
-      return;
-    }
-    document.getElementById('giftModal').classList.add('open');
-  }
-
-  function sendGift(giftLabel, cost) {
-    const sel = document.getElementById('giftTargetSelect');
-    if (!sel.value) return;
-    const target = JSON.parse(sel.value);
-
-    if (myCoins < cost) {
-      alert('🪙 Aapke wallet me coins kam hain! Watch Ad se free coins lein.');
-      closeModal('giftModal');
-      openWalletModal();
-      return;
-    }
-
-    const netReceiverCoins = Math.floor(cost * (1 - PLATFORM_DEDUCTION));
-    const feeCoins = cost - netReceiverCoins;
-
-    myWalletRef.child('coins').transaction(c => (c || 0) - cost);
-    db.ref(`wallets/${target.uid}/coins`).transaction(c => (c || 0) + netReceiverCoins);
-    db.ref('admin_revenue/gift_fees').transaction(f => (f || 0) + feeCoins);
-
-    const giftText = `🎁 ${me.name} ne ${target.name} ko ${giftLabel} bheja (+${netReceiverCoins} 🪙)`;
-    db.ref(`voice_rooms/${currentRoomId}/messages`).push({ type: 'gift', text: giftText, time: Date.now() });
-    closeModal('giftModal');
-  }
-
-  function showGiftBanner(text) {
-    const b = document.getElementById('giftBanner');
-    b.innerText = text;
-    b.style.display = 'block';
-    clearTimeout(window._gTimer);
-    window._gTimer = setTimeout(() => { b.style.display = 'none'; }, 3500);
-  }
-
-  function openWalletModal() {
-    document.getElementById('walletModal').classList.add('open');
-  }
-
-  function watchAdForCoins() {
-    const btn = document.getElementById('watchAdBtn');
-    btn.disabled = true;
-    window.open(REWARDED_AD_URL, '_blank');
-    let sec = 8;
-    btn.innerText = `⏳ Ad chal raha hai... (${sec}s)`;
-    const timer = setInterval(() => {
-      sec--;
-      btn.innerText = `⏳ Ad chal raha hai... (${sec}s)`;
-      if (sec <= 0) {
-        clearInterval(timer);
-        myWalletRef.child('coins').transaction(c => (c || 0) + 100);
-        btn.disabled = false;
-        btn.innerText = '🎬 Watch Ad (+100 Free Coins)';
-        alert('🎉 Mubarak ho! +100 Free Coins aapke wallet me add ho gaye hain.');
-        closeModal('walletModal');
-      }
-    }, 1000);
-  }
-
-  function inviteFriends() {
-    const link = `${window.location.origin}${window.location.pathname}?room=${currentRoomId}`;
-    const msg = `🎙️ Mere Live Voice Chatroom "${roomData.name}" me judein! Link: ${link}`;
-    localStorage.setItem('vm_pending_invite', msg);
-    if (navigator.share) {
-      navigator.share({ title: 'Vindhya Voice Room', text: msg, url: link }).catch(() => {});
-    } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(msg);
-      alert('📋 Invite Link copy ho gaya hai! Ab aap Friend Chat ya WhatsApp par paste karke bhej sakte hain.');
-    }
-  }
-
-  async function toggleMic() {
-    if (!mySeatKey) {
-      alert('✋ Baat karne ke liye pehle kisi seat par touch karke Host ko request bhejein!');
-      return;
-    }
-    if (isHostMuted) {
-      alert('🔇 Host ne aapko mute kiya hua hai.');
-      return;
-    }
-    if (!isMicOn) {
-      try {
-        if (!localStream) {
-          localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        }
-        localStream.getAudioTracks().forEach(t => t.enabled = true);
-        isMicOn = true;
-        document.getElementById('micBtn').classList.add('on');
-        document.getElementById('micBtn').innerText = '🎙️';
-        db.ref(`voice_rooms/${currentRoomId}/seats/${mySeatKey}/mic`).set(true);
-        if (roomData && roomData.seats) syncWebRTCPeers(roomData.seats);
-      } catch (e) {
-        alert('Mic permission allow karein!');
-      }
-    } else {
-      forceMuteSelf();
-    }
-  }
-
-  function forceMuteSelf() {
-    isMicOn = false;
-    if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = false);
-    document.getElementById('micBtn').classList.remove('on');
-    document.getElementById('micBtn').innerText = '🔇';
-    if (currentRoomId && mySeatKey) {
-      db.ref(`voice_rooms/${currentRoomId}/seats/${mySeatKey}/mic`).set(false);
-    }
-  }
-
-  function syncWebRTCPeers(seats) {
-    if (!currentRoomId) return;
-    const seatedUids = Object.values(seats).filter(s => s && s.uid && s.uid !== me.id).map(s => s.uid);
-
-    if (!window._sigListening) {
-      window._sigListening = true;
-      db.ref(`voice_rooms/${currentRoomId}/signals/${me.id}`).on('child_added', async snap => {
-        const msg = snap.val();
-        snap.ref.remove();
-        if (!msg || !msg.from) return;
-        const pc = getOrCreatePeer(msg.from, false);
-        if (msg.type === 'offer') {
-          await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-          const ans = await pc.createAnswer();
-          await pc.setLocalDescription(ans);
-          db.ref(`voice_rooms/${currentRoomId}/signals/${msg.from}`).push({ from: me.id, type: 'answer', sdp: ans });
-        } else if (msg.type === 'answer' && !pc.currentRemoteDescription) {
-          await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-        } else if (msg.type === 'ice' && msg.candidate) {
-          try { await pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
-        }
-      });
-    }
-
-    seatedUids.forEach(remoteUid => {
-      if (!peers[remoteUid]) {
-        const initiator = me.id > remoteUid;
-        getOrCreatePeer(remoteUid, initiator);
-      }
-    });
-  }
-
-  function getOrCreatePeer(remoteUid, initiator) {
-    if (peers[remoteUid]) return peers[remoteUid];
-    const pc = new RTCPeerConnection(rtcConfig);
-    peers[remoteUid] = pc;
-
-    if (localStream) {
-      localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-    }
-    pc.ontrack = ev => {
-      let aud = document.getElementById('aud_' + remoteUid);
-      if (!aud) {
-        aud = document.createElement('audio');
-        aud.id = 'aud_' + remoteUid;
-        aud.autoplay = true;
-        document.body.appendChild(aud);
-      }
-      aud.srcObject = ev.streams[0];
-    };
-    pc.onicecandidate = ev => {
-      if (ev.candidate) {
-        db.ref(`voice_rooms/${currentRoomId}/signals/${remoteUid}`).push({ from: me.id, type: 'ice', candidate: ev.candidate.toJSON() });
-      }
-    };
-    if (initiator) {
-      pc.createOffer().then(async off => {
-        await pc.setLocalDescription(off);
-        db.ref(`voice_rooms/${currentRoomId}/signals/${remoteUid}`).push({ from: me.id, type: 'offer', sdp: off });
-      });
-    }
-    return pc;
-  }
-
-  function handleBack() {
-    if (currentRoomId) {
-      if (confirm('Kya aap is Voice Room se bahar nikalna chahte hain?')) {
-        leaveRoomClean();
-      }
-    } else {
-      window.location.href = '../index.html';
-    }
-  }
-
-  function leaveRoomClean() {
-    forceMuteSelf();
-    if (currentRoomId) {
-      if (isHost) {
-        db.ref('voice_rooms/' + currentRoomId).remove();
-      } else if (mySeatKey) {
-        db.ref(`voice_rooms/${currentRoomId}/seats/${mySeatKey}`).remove();
-      }
-    }
-    window.location.href = 'chatroom.html';
-  }
-
-  function closeModal(id) { document.getElementById(id).classList.remove('open'); }
-  function escapeHtml(s) { return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
-  function escapeAttr(s) { return String(s || '').replace(/'/g, "\'").replace(/"/g, '&quot;'); }
-
-  initApp();
-</script>
-</body>
-</html>
+    if (!me.name)
