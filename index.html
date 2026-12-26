@@ -1455,5 +1455,42 @@
     }
 
   </script>
+  <!-- Vindhya Game Zone Popup -->
+<div id="gamesModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:99999; justify-content:center; align-items:center; padding:20px;">
+  <div style="background:var(--panel, #1e1e1e); color:var(--text, #fff); padding:22px; border-radius:16px; width:100%; max-width:350px; text-align:center; border:1px solid var(--border, #333); box-shadow:0 10px 30px rgba(0,0,0,0.5);">
+    <h3 style="margin:0 0 5px 0; color:#ffb300;">🎮 Vindhya Game Zone</h3>
+    <p style="font-size:12px; color:var(--muted, #aaa); margin:0 0 15px 0;">Khelne ke liye game par touch karein</p>
+    
+    <!-- Ludo Game Card -->
+    <div onclick="launchLudoGame()" style="background:linear-gradient(135deg, #ff512f, #dd2476); color:#fff; padding:18px; border-radius:14px; cursor:pointer; margin-bottom:15px; box-shadow:0 5px 15px rgba(221,36,118,0.4);">
+      <div style="font-size:40px; margin-bottom:5px;">🎲</div>
+      <h4 style="margin:0; font-size:18px;">Ludo Pro + Voice Chat</h4>
+      <p style="margin:6px 0 0 0; font-size:12px; opacity:0.9;">Single Player • Offline Pass & Play • Online Room</p>
+    </div>
+
+    <button onclick="document.getElementById('gamesModal').style.display='none'" class="btn btn-secondary" style="margin-top:0;">Band Karein</button>
+  </div>
+</div>
+
+<script>
+function openGamesModal() {
+  document.getElementById('gamesModal').style.display = 'flex';
+}
+
+function launchLudoGame() {
+  let uid = 'player';
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const val = localStorage.getItem(localStorage.key(i));
+      if (val && val.includes('"id"')) {
+        const parsed = JSON.parse(val);
+        if (parsed && parsed.id) { uid = parsed.id; break; }
+      }
+    }
+  } catch (e) {}
+  window.location.href = `games/ludo.html?uid=${uid}`;
+}
+</script>
+  
 </body>
 </html>
