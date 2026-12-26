@@ -232,7 +232,7 @@
     databaseURL: "https://vindhya-messanger-default-rtdb.firebaseio.com",
     projectId: "vindhya-messanger"
   };
-  firebase.initializeApp(firebaseConfig);
+  const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
   const db = firebase.database();
 
   const PLATFORM_DEDUCTION = 0.20;
@@ -251,6 +251,8 @@
   let isHostMuted = false;
   let localStream = null;
   let peers = {};
+  let activeRefs = [];
+  let isLeavingRoom = false;
   const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
   // Parent app / WebView se login profile aaye to turant sync karein
@@ -266,7 +268,10 @@
     if (prof.photo) me.photo = prof.photo;
     profileCache[me.id] = { ...prof, loaded: true };
     if (currentRoomId && mySeatKey) {
-      db.ref(`voice_rooms/${currentRoomId}/seats/${mySeatKey}`).update({ name: me.name, photo: me.photo });
+      db.ref(`voice_rooms/${currentRoomId}/seats/${mySeatKey}`).update({ name: me.name, photo: me.photo || '' });
+    }
+    if (currentRoomId && isHost && me.name) {
+      db.ref(`voice_rooms/${currentRoomId}`).update({ hostName: me.name });
     }
   });
 
@@ -320,13 +325,15 @@
 
   function extractProfileFields(u, fallbackUid) {
     if (!u || typeof u !== 'object') return { name: fallbackUid || '', photo: '' };
+    const src = u.profile || u.user || u.data || u;
     const name = (
-      u.name || u.fullName || u.full_name || u.displayName || u.display_name ||
-      u.username || u.userName || fallbackUid || ''
+      src.name || src.fullName || src.full_name || src.displayName || src.display_name ||
+      src.username || src.userName || u.name || u.fullName || u.displayName || fallbackUid || ''
     ).toString().trim();
     const photo = (
-      u.photo || u.photoURL || u.photoUrl || u.profilePhoto || u.profile_photo ||
-      u.profilePic || u.profile_pic || u.avatar || u.avatarUrl || u.image || u.pic || ''
+      src.photo || src.photoURL || src.photoUrl || src.profilePhoto || src.profile_photo ||
+      src.profilePic || src.profile_pic || src.avatar || src.avatarUrl || src.image || src.pic ||
+      u.photo || u.photoURL || u.avatar || ''
     ).toString().trim();
     return { name, photo };
   }
@@ -378,16 +385,4 @@
     });
     myWalletRef.on('value', snap => {
       const d = snap.val();
-      myCoins = (d && typeof d.coins === 'number') ? d.coins : 0;
-      document.getElementById('myCoinBalance').innerText = myCoins;
-      document.getElementById('modalCoinBig').innerText = myCoins + ' Coins';
-    });
-  }
-
-  async function initApp() {
-    me.id = detectLoggedInUser();
-    bindWallet(me.id);
-
-    const dbProf = await fetchUserProfileFromDB(me.id);
-    if (dbProf.name && dbProf.name !== me.id) me.name = dbProf.name;
-    if (!me.name)
+      myCoins = (d && typeof d.coins === 'nu
