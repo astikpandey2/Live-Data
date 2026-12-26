@@ -1532,10 +1532,10 @@ function launchLudoGame() {
     <span>Chats</span>
   </div>
 
-  <div class="vm-room-center" onclick="window.location.href='rooms/chatroom.html'">
+    <div class="vm-room-center" onclick="openVoiceRoomsWithId()">
     <span>🎙️</span>
     <span>Voice Rooms</span>
-  </div>
+    </div>
 
   <div class="vm-nav-tab" onclick="openGamesModal()">
     <span class="vm-nav-icon">🎮</span>
@@ -1640,7 +1640,28 @@ function launchLudoGame() {
     if (nav && chatInput && chatInput.offsetParent !== null) nav.style.display = 'none';
     else if (nav) nav.style.display = 'flex';
   }, 500);
-        </script>
+      
+  <script>
+  function openVoiceRoomsWithId() {
+    var uid = '';
+    try {
+      if (typeof currentUser !== 'undefined' && currentUser && currentUser.id) {
+        uid = currentUser.id;
+      } else if (typeof myId !== 'undefined' && myId) {
+        uid = myId;
+      } else {
+        for (var i = 0; i < localStorage.length; i++) {
+          var val = localStorage.getItem(localStorage.key(i));
+          if (val && val.indexOf('"id"') !== -1) {
+            var p = JSON.parse(val);
+            if (p && p.id) { uid = p.id; break; }
+          }
+        }
+      }
+    } catch (e) {}
+    window.location.href = './rooms/chatroom.html' + (uid ? '?uid=' + encodeURIComponent(uid) : '');
+  }
+  </script>
   
   
 </body>
