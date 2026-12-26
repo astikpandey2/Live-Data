@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Ludo Pro + Voice (2-4 Players) - Vindhya Messenger</title>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; user-select: none; }
+  body { background: #121212; color: #fff; display: flex; flex-direction: column; align-items: center; min-height: 100vh; overflow-x: hidden; }
+  
+  .navbar { width: 100%; max-width: 500px; display: flex; justify-content: space-between; align-items: center; padding: 12px 15px; background: #1f1f1f; border-bottom: 1px solid #333; }
+  .back-btn { background: #333; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+  .mic-btn { background: #e53935; color: #fff; border: none; padding: 6px 14px; border-radius: 20px; cursor: pointer; font-weight: bold; display: none; align-items: center; gap: 5px; }
+  .mic-btn.active { background: #43a047; animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(67,160,71,0.7); } 70% { box-shadow: 0 0 0 10px rgba(67,160,71,0); } 100% { box-shadow: 0 0 0 0 rgba(67,160,71,0); } }
+
+  .menu-container { width: 92%; max-width: 420px; margin-top: 25px; text-align: center; }
+  .logo { font-size: 48px; margin-bottom: 5px; }
+  .title { font-size: 24px; font-weight: bold; color: #ffb300; margin-bottom: 20px; }
+  .mode-card { background: #1e1e1e; border: 1px solid #333; border-radius: 14px; padding: 16px; margin-bottom: 14px; cursor: pointer; transition: 0.2s; text-align: left; display: flex; align-items: center; gap: 15px; }
+  .mode-card:active { transform: scale(0.98); background: #2a2a2a; }
+  .mode-icon { font-size: 32px; }
+  .mode-info h3 { font-size: 17px; color: #fff; margin-bottom: 3px; }
+  .mode-info p { font-size: 12px; color: #aaa; }
+
+  .sub-box { display: none; background: #1e1e1e; padding: 20px; border-radius: 14px; border: 1px solid #444; margin-top: 15px; }
+  .btn-group { display: flex; gap: 10px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+  .action-btn { background: #ff9800; color: #000; border: none; padding: 10px 18px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 14px; }
+  .action-btn.blue { background: #2196f3; color: #fff; }
+  .action-btn.green { background: #4caf50; color: #fff; }
+  input.room-input { padding: 10px; border-radius: 8px; border: 1px solid #555; background: #121212; color: #fff; width: 150px; text-align: center; font-size: 16px; letter-spacing: 2px; }
+
+  .game-screen { display: none; flex-direction: column; align-items: center; width: 100%; max-width: 450px; padding: 10px; }
+  .status-bar { width: 100%; background: #1e1e1e; padding: 10px; border-radius: 10px; text-align: center; margin-bottom: 8px; font-weight: bold; font-size: 14px; border: 1px solid #333; }
+  .players-strip { width: 100%; display: flex; justify-content: space-around; margin-bottom: 8px; gap: 5px; flex-wrap: wrap; }
+  .p-chip { font-size: 11px; padding: 4px 8px; border-radius: 12px; background: #222; border: 1px solid #444; }
+  
+  .board-wrapper { width: 94vw; height: 94vw; max-width: 400px; max-height: 400px; background: #fff; border: 4px solid #333; border-radius: 8px; display: grid; grid-template-columns: repeat(15, 1fr); grid-template-rows: repeat(15, 1fr); position: relative; }
+  .cell { border: 0.5px solid #ccc; display: flex; justify-content: center; align-items: center; position: relative; }
+  .safe-star::after { content: '★'; color: #888; font-size: 12px; position: absolute; }
+  
+  .red-bg { background: #e53935 !important; }
+  .green-bg { background: #43a047 !important; }
+  .yellow-bg { background: #fdd835 !important; color: #000 !important; }
+  .blue-bg { background: #1e88e5 !important; }
+
+  .base { position: absolute; width: 40%; height: 40%; display: grid; grid-template-columns: 1fr 1fr; padding: 12%; gap: 15%; border: 2px solid #222; z-index: 2; }
+  .base-red { top: 0; left: 0; background: #e53935; }
+  .base-green { top: 0; right: 0; background: #43a047; }
+  .base-yellow { bottom: 0; right: 0; background: #fdd835; }
+  .base-blue { bottom: 0; left: 0; background: #1e88e5; }
+  .base-spot { background: #fff; border-radius: 50%; border: 2px solid #333; display: flex; justify-content: center; align-items: center; }
+
+  .center-home { position: absolute; top: 40%; left: 40%; width: 20%; height: 20%; background: conic-gradient(#43a047 0deg 90deg, #fdd835 90deg 180deg, #1e88e5 180deg 270deg, #e53935 270deg 360deg); border: 2px solid #222; z-index: 2; display: flex; justify-content: center; align-items: center; font-size: 18px; }
+
+  .token { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.6); cursor: pointer; z-index: 10; transition: transform 0.2s; }
+  .token.active-turn { animation: bounce 0.6s infinite alternate; border-color: #000; transform: scale(1.2); }
+  @keyframes bounce { from { transform: scale(1.1); } to { transform: scale(1.35); } }
+  .t-red { background: #b71c1c; }
+  .t-green { background: #1b5e20; }
+  .t-yellow { background: #f57f17; }
+  .t-blue { background: #0d47a1; }
+
+  .controls { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 12px; background: #1e1e1e; padding: 12px 20px; border-radius: 12px; border: 1px solid #333; }
+  .dice-box { width: 56px; height: 56px; background: #fff; color: #111; border-radius: 12px; display: flex; justify-content: center; align-items: center; font-size: 30px; font-weight: bold; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.5); transition: 0.2s; }
+  .dice-box.rolling { transform: rotate(360deg) scale(0.9); }
+  .player-badge { padding: 6px 12px; border-radius: 8px; font-weight: bold; font-size: 14px; }
+</style>
+</head>
+<body>
+
+  <div class="navbar">
+    <button class="back-btn" onclick="goBack()">⬅ Back to Chat</button>
+    <span style="font-weight:bold; color:#ffb300;">🎲 LUDO PRO</span>
+    <button id="micBtn" class="mic-btn" onclick="toggleMic()">🎤 Mic Off</button>
+  </div>
+
+  <div id="menuScreen" class="menu-container">
+    <div class="logo">🎲</div>
+    <div class="title">Vindhya Ludo Arena</div>
+
+    <div class="mode-card" onclick="startSinglePlayer()">
+      <div class="mode-icon">🤖</div>
+      <div class="mode-info">
+        <h3>Single Player (vs Computer)</h3>
+        <p>Offline khelein Smart Bot ke khilaf</p>
+      </div>
+    </div>
+
+    <div class="mode-card" onclick="showPassPlayOptions()">
+      <div class="mode-icon">👨‍👩‍👧‍👦</div>
+      <div class="mode-info">
+        <h3>Pass & Play (Offline Multiplayer)</h3>
+        <p>Ek hi phone par 2, 3 ya 4 dost ek sath khelein</p>
+      </div>
+    </div>
+
+    <div class="mode-card" onclick="showOnlineOptions()">
+      <div class="mode-icon">🌐</div>
+      <div class="mode-info">
+        <h3>Online Multiplayer + Group Voice</h3>
+        <p>2, 3 ya 4 doston ke sath Room banakar live voice chat ke sath khelein</p>
+      </div>
+    </div>
+
+    <div id="passPlayBox" class="sub-box">
+      <h4>Offline: Kitne Players Khelenge?</h4>
+      <div class="btn-group">
+        <button class="action-btn" onclick="startPassPlay(2)">2 Players</button>
+        <button class="action-btn blue" onclick="startPassPlay(3)">3 Players</button>
+        <button class="action-btn green" onclick="startPassPlay(4)">4 Players</button>
+      </div>
+    </div>
+
+    <div id="onlineBox" class="sub-box">
+      <h4>Online Room + Group Voice Chat</h4>
+      <p style="font-size:12px; color:#aaa; margin-top:4px;">Room Size Chunein:</p>
+      <div class="btn-group">
+        <button class="action-btn" onclick="createOnlineRoom(2)">Create 2P Room</button>
+        <button class="action-btn blue" onclick="createOnlineRoom(3)">Create 3P Room</button>
+        <button class="action-btn green" onclick="createOnlineRoom(4)">Create 4P Room</button>
+      </div>
+      <div style="margin: 14px 0; color:#888; font-size:12px;">— YA DOST KA ROOM CODE DAALEIN —</div>
+      <div class="btn-group">
+        <input type="text" id="joinCodeInput" class="room-input" placeholder="4-Digit Code" maxlength="4">
+        <button class="action-btn green" onclick="joinOnlineRoom()">Join Room</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="gameScreen" class="game-screen">
+    <div id="statusBar" class="status-bar">Red ki Baari hai! Dice Roll karein</div>
+    <div id="playersStrip" class="players-strip"></div>
+    
+    <div class="board-wrapper" id="ludoBoard">
+      <div class="base base-red" id="base-0">
+        <div class="base-spot" id="b-0-0"></div><div class="base-spot" id="b-0-1"></div>
+        <div class="base-spot" id="b-0-2"></div><div class="base-spot" id="b-0-3"></div>
+      </div>
+      <div class="base base-green" id="base-1">
+        <div class="base-spot" id="b-1-0"></div><div class="base-spot" id="b-1-1"></div>
+        <div class="base-spot" id="b-1-2"></div><div class="base-spot" id="b-1-3"></div>
+      </div>
+      <div class="base base-yellow" id="base-2">
+        <div class="base-spot" id="b-2-0"></div><div class="base-spot" id="b-2-1"></div>
+        <div class="base-spot" id="b-2-2"></div><div class="base-spot" id="b-2-3"></div>
+      </div>
+      <div class="base base-blue" id="base-3">
+        <div class="base-spot" id="b-3-0"></div><div class="base-spot" id="b-3-1"></div>
+        <div class="base-spot" id="b-3-2"></div><div class="base-spot" id="b-3-3"></div>
+      </div>
+      <div class="center-home">👑</div>
+    </div>
+
+    <div class="controls">
+      <div id="turnBadge" class="player-badge red-bg">RED TURN</div>
+      <div id="diceBox" class="dice-box" onclick="handleDiceClick()">🎲</div>
+      
